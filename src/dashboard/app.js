@@ -176,7 +176,7 @@ app.get('/api/guilds/:guildId/community/resources', requireLogin, requireManaged
       canManageRoles,
       canManageWebhooks,
       roles: roles.filter(role => role.id !== guild.id && !role.managed && !role.permissions.has(PermissionsBitField.Flags.Administrator) && role.position < botMember.roles.highest.position).map(role => ({ id: role.id, name: role.name, color: role.hexColor })),
-      channels: channels.filter(channel => channel && channel.isTextBased() && channel.guildId === guild.id && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }))
+      channels: channels.filter(channel => channel && [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) && channel.guildId === guild.id && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }))
     });
   } catch (error) {
     console.error('Community resources error:', error);
