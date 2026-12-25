@@ -165,6 +165,47 @@ function requireManagedGuild(req, res, next) {
   next();
 }
 
+const defaultMessageDesign = {
+  color: '#5865F2', author: '', footer: '', thumbnailUrl: '', imageUrl: '',
+  webhookName: '', webhookAvatarUrl: '', selectPlaceholder: 'Choose your roles', buttonLabel: 'I Agree'
+};
+function getMessageDesign(guildId, kind) {
+  const row = db.prepare('SELECT design_json FROM message_designs WHERE guild_id=? AND design_kind=?').get(guildId, kind);
+  try { return { ...defaultMessageDesign, ...(row ? JSON.parse(row.design_json) : {}) }; }
+  catch { return { ...defaultMessageDesign }; }
+}
+function applyMessageDesign(embed, guildId, kind) {
+  const design = getMessageDesign(guildId, kind);
+  if (/^#[0-9a-f]{6}$/i.test(design.color || '')) embed.setColor(Number.parseInt(design.color.slice(1), 16));
+  if (design.author) embed.setAuthor({ name: design.author.slice(0, 256) });
+  if (design.footer) embed.setFooter({ text: design.footer.slice(0, 2048) });
+  if (design.thumbnailUrl) embed.setThumbnail(design.thumbnailUrl);
+  if (design.imageUrl) embed.setImage(design.imageUrl);
+  return embed;
+}
+
+app.get('/api/guilds/:guildId/design', requireLogin, requireManagedGuild, (req, res) => {
+  const kinds = ['news', 'roles', 'verification'];
+  const designs = Object.fromEntries(kinds.map(kind => [kind, getMessageDesign(req.params.guildId, kind)]));
+  res.json({ designs });
+});
+
+app.put('/api/guilds/:guildId/design/:kind', requireLogin, requireManagedGuild, (req, res) => {
+  const { kind } = req.params;
+  if (!['news', 'roles', 'verification'].includes(kind)) return res.status(404).json({ error: 'Unknown design type.' });
+  const input = req.body || {};
+  const textFields = ['author', 'footer', 'webhookName', 'selectPlaceholder', 'buttonLabel'];
+  const urlFields = ['thumbnailUrl', 'imageUrl', 'webhookAvatarUrl'];
+  if (typeof input.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(input.color)) return res.status(400).json({ error: 'Choose a valid six-digit hex color.' });
+  for (const field of textFields) if (input[field] !== undefined && (typeof input[field] !== 'string' || input[field].length > (field === 'footer' ? 2048 : 256))) return res.status(400).json({ error: `Invalid ${field} value.` });
+  for (const field of urlFields) if (input[field] !== undefined && (typeof input[field] !== 'string' || (input[field] && (!/^https:\/\//i.test(input[field]) || input[field].length > 500)))) return res.status(400).json({ error: `${field} must be an HTTPS URL.` });
+  const design = { ...defaultMessageDesign, ...Object.fromEntries([...textFields, ...urlFields].map(field => [field, String(input[field] || '').trim()])), color: input.color };
+  db.prepare(`INSERT INTO message_designs(guild_id,design_kind,design_json) VALUES(?,?,?)
+    ON CONFLICT(guild_id,design_kind) DO UPDATE SET design_json=excluded.design_json,updated_at=CURRENT_TIMESTAMP`)
+    .run(req.params.guildId, kind, JSON.stringify(design));
+  res.json({ success: true, design });
+});
+
 app.get('/api/guilds/:guildId/community/resources', requireLogin, requireManagedGuild, async (req, res) => {
   try {
     const guild = await client.guilds.fetch(req.params.guildId);
@@ -203,8 +244,9 @@ app.post('/api/guilds/:guildId/community/role-panels', requireLogin, requireMana
     const selected = roleIds.map(id => roles.get(id));
     if (selected.some(role => !role || role.id === guild.id || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) return res.status(400).json({ error: 'One or more selected roles cannot safely be assigned by the bot.' });
     const id = randomUUID();
-    const embed = new EmbedBuilder().setTitle(title.trim().slice(0, 256)).setDescription(((description || 'Choose the roles you would like to receive.') + '\n\nSelect all roles you want to keep each time you update your selection.').slice(0, 4000));
-    const menu = new StringSelectMenuBuilder().setCustomId(`roles:select:${id}`).setPlaceholder('Choose your roles').setMinValues(0).setMaxValues(selected.length).addOptions(selected.map(role => ({ label: role.name.slice(0,100), value: role.id, description: `Select the ${role.name} role`.slice(0,100) })));
+    const design = getMessageDesign(guild.id, 'roles');
+    const embed = applyMessageDesign(new EmbedBuilder().setTitle(title.trim().slice(0, 256)).setDescription(((description || 'Choose the roles you would like to receive.') + '\n\nSelect all roles you want to keep each time you update your selection.').slice(0, 4000)), guild.id, 'roles');
+    const menu = new StringSelectMenuBuilder().setCustomId(`roles:select:${id}`).setPlaceholder(design.selectPlaceholder || 'Choose your roles').setMinValues(0).setMaxValues(selected.length).addOptions(selected.map(role => ({ label: role.name.slice(0,100), value: role.id, description: `Select the ${role.name} role`.slice(0,100) })));
     const message = await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] });
     db.prepare('INSERT INTO role_panels(id,guild_id,channel_id,message_id,title,description,roles_json) VALUES(?,?,?,?,?,?,?)').run(id, guild.id, channel.id, message.id, title.trim().slice(0,256), String(description).slice(0,4000), JSON.stringify(roleIds));
     res.json({ success: true, id, messageId: message.id });
@@ -228,8 +270,9 @@ app.post('/api/guilds/:guildId/community/verification-panels', requireLogin, req
     const valid = role => role && role.id !== guild.id && !role.managed && !role.permissions.has(PermissionsBitField.Flags.Administrator) && role.position < botMember.roles.highest.position;
     if (!channel?.isTextBased() || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages) || !valid(verified) || (unverifiedRoleId && !valid(unverified))) return res.status(400).json({ error: 'Invalid channel or role. The bot needs Send Messages and Manage Roles, with its highest role above both selected roles.' });
     const id = randomUUID();
-    const embed = new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(rulesText.trim().slice(0,3900));
-    const button = new ButtonBuilder().setCustomId(`verify:accept:${id}`).setLabel('I Agree').setStyle(ButtonStyle.Success);
+    const design = getMessageDesign(guild.id, 'verification');
+    const embed = applyMessageDesign(new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(rulesText.trim().slice(0,3900)), guild.id, 'verification');
+    const button = new ButtonBuilder().setCustomId(`verify:accept:${id}`).setLabel((design.buttonLabel || 'I Agree').slice(0,80)).setStyle(ButtonStyle.Success);
     const message = await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(button)] });
     db.prepare('INSERT INTO verification_panels(id,guild_id,channel_id,message_id,title,rules_text,verified_role_id,unverified_role_id) VALUES(?,?,?,?,?,?,?,?)').run(id,guild.id,channel.id,message.id,title.trim().slice(0,256),rulesText.trim(),verifiedRoleId,unverifiedRoleId || null);
     res.json({ success: true, id, messageId: message.id });
@@ -255,8 +298,9 @@ app.patch('/api/guilds/:guildId/community/role-panels/:panelId', requireLogin, r
     const selected = roleIds.map(id => roles.get(id));
     if (selected.some(role => !role || role.id === guild.id || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) return res.status(400).json({ error: 'One or more selected roles cannot safely be assigned by the bot.' });
     const id = panel.id;
-    const embed = new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(((description || 'Choose the roles you would like to receive.') + '\n\nSelect all roles you want to keep each time you update your selection.').slice(0,4000));
-    const menu = new StringSelectMenuBuilder().setCustomId(`roles:select:${id}`).setPlaceholder('Choose your roles').setMinValues(0).setMaxValues(selected.length).addOptions(selected.map(role => ({ label: role.name.slice(0,100), value: role.id, description: `Select the ${role.name} role`.slice(0,100) })));
+    const design = getMessageDesign(guild.id, 'roles');
+    const embed = applyMessageDesign(new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(((description || 'Choose the roles you would like to receive.') + '\n\nSelect all roles you want to keep each time you update your selection.').slice(0,4000)), guild.id, 'roles');
+    const menu = new StringSelectMenuBuilder().setCustomId(`roles:select:${id}`).setPlaceholder(design.selectPlaceholder || 'Choose your roles').setMinValues(0).setMaxValues(selected.length).addOptions(selected.map(role => ({ label: role.name.slice(0,100), value: role.id, description: `Select the ${role.name} role`.slice(0,100) })));
     const message = await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] });
     const oldRoles = new Set(JSON.parse(panel.roles_json));
     const nextRoles = new Set(roleIds);
@@ -302,8 +346,9 @@ app.patch('/api/guilds/:guildId/community/verification-panels/:panelId', require
     const valid = role => role && role.id !== guild.id && !role.managed && !role.permissions.has(PermissionsBitField.Flags.Administrator) && role.position < botMember.roles.highest.position;
     if (!channel?.isTextBased() || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages) || !valid(verified) || (unverifiedRoleId && !valid(unverified))) return res.status(400).json({ error: 'Invalid channel or role, or the bot lacks permission.' });
     const version = panel.version + 1;
-    const embed = new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(rulesText.trim().slice(0,3900));
-    const button = new ButtonBuilder().setCustomId(`verify:accept:${panel.id}`).setLabel('I Agree').setStyle(ButtonStyle.Success);
+    const design = getMessageDesign(guild.id, 'verification');
+    const embed = applyMessageDesign(new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(rulesText.trim().slice(0,3900)), guild.id, 'verification');
+    const button = new ButtonBuilder().setCustomId(`verify:accept:${panel.id}`).setLabel((design.buttonLabel || 'I Agree').slice(0,80)).setStyle(ButtonStyle.Success);
     const message = await channel.send({ embeds:[embed],components:[new ActionRowBuilder().addComponents(button)] });
     const oldChannel = await guild.channels.fetch(panel.channel_id).catch(() => null);
     if (oldChannel?.isTextBased() && panel.message_id) {
@@ -437,10 +482,13 @@ app.post('/api/guilds/:guildId/news/publish', requireLogin, requireManagedGuild,
   try {
     const token = decryptWebhookToken(stored, config.sessionSecret);
     const webhook = new WebhookClient({ id:stored.webhook_id, token });
-    const embed = new EmbedBuilder().setTitle(title.trim()).setDescription(body.trim()).setTimestamp(new Date());
+    const design = getMessageDesign(req.params.guildId, 'news');
+    const embed = applyMessageDesign(new EmbedBuilder().setTitle(title.trim()).setDescription(body.trim()).setTimestamp(new Date()), req.params.guildId, 'news');
     if (link) embed.setURL(link);
     const message = await webhook.send({
       embeds:[embed],
+      ...(design.webhookName ? { username: design.webhookName.slice(0,80) } : {}),
+      ...(design.webhookAvatarUrl ? { avatarURL: design.webhookAvatarUrl } : {}),
       allowedMentions:{ parse:[] }
     });
     db.prepare('INSERT INTO news_posts(guild_id,channel_id,webhook_id,message_id,title,body,published_by) VALUES(?,?,?,?,?,?,?)')
