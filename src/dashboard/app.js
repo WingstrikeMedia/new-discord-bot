@@ -315,6 +315,54 @@ app.patch('/api/guilds/:guildId/community/verification-panels/:panelId', require
   }
 });
 
+
+app.delete('/api/guilds/:guildId/community/role-panels/:panelId', requireLogin, requireManagedGuild, async (req, res) => {
+  const panel = db.prepare('SELECT * FROM role_panels WHERE id=? AND guild_id=?').get(req.params.panelId,req.params.guildId);
+  if (!panel) return res.status(404).json({ error:'Role selector not found.' });
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const selections = db.prepare('SELECT user_id,role_id FROM role_panel_selections WHERE panel_id=?').all(panel.id);
+    for (const selection of selections) {
+      const other = db.prepare('SELECT 1 FROM role_panel_selections WHERE user_id=? AND role_id=? AND panel_id<>? LIMIT 1').get(selection.user_id,selection.role_id,panel.id);
+      if (other) continue;
+      const ownership = db.prepare('SELECT bot_added FROM role_panel_assignments WHERE user_id=? AND role_id=?').get(selection.user_id,selection.role_id);
+      if (ownership?.bot_added) {
+        const member = await guild.members.fetch(selection.user_id).catch(() => null);
+        if (member?.roles.cache.has(selection.role_id)) await member.roles.remove(selection.role_id,'Role selector panel deleted').catch(error => console.error('Role cleanup failed:',error));
+      }
+      db.prepare('DELETE FROM role_panel_assignments WHERE user_id=? AND role_id=?').run(selection.user_id,selection.role_id);
+    }
+    const channel = await guild.channels.fetch(panel.channel_id).catch(() => null);
+    if (channel?.isTextBased() && panel.message_id) {
+      const message = await channel.messages.fetch(panel.message_id).catch(() => null);
+      if (message) await message.delete().catch(() => {});
+    }
+    db.prepare('DELETE FROM role_panels WHERE id=?').run(panel.id);
+    res.json({ success:true });
+  } catch (error) {
+    console.error('Role panel delete error:',error);
+    res.status(500).json({ error:'Could not delete the role selector.' });
+  }
+});
+
+app.delete('/api/guilds/:guildId/community/verification-panels/:panelId', requireLogin, requireManagedGuild, async (req, res) => {
+  const panel = db.prepare('SELECT * FROM verification_panels WHERE id=? AND guild_id=?').get(req.params.panelId,req.params.guildId);
+  if (!panel) return res.status(404).json({ error:'Verification panel not found.' });
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const channel = await guild.channels.fetch(panel.channel_id).catch(() => null);
+    if (channel?.isTextBased() && panel.message_id) {
+      const message = await channel.messages.fetch(panel.message_id).catch(() => null);
+      if (message) await message.delete().catch(() => {});
+    }
+    db.prepare('DELETE FROM verification_panels WHERE id=?').run(panel.id);
+    res.json({ success:true });
+  } catch (error) {
+    console.error('Verification panel delete error:',error);
+    res.status(500).json({ error:'Could not delete the rules panel.' });
+  }
+});
+
 app.get('/dashboard', requireLogin, (_req, res) => {
   res.sendFile(path.resolve(dirname, '../../public/dashboard.html'));
 });
