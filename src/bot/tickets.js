@@ -109,7 +109,8 @@ export async function handleTicketInteraction(interaction) {
     await channel.permissionOverwrites.edit(ticket.user_id, { SendMessages: false }, 'Ticket closed');
     await channel.setName(`closed-${channel.name}`.slice(0,100)).catch(() => {});
     await interaction.message.edit({ components: [ticketButtons(ticket.id, true)] });
-    await sendTranscript(interaction.guild, settings, { ...ticket, closed_by: interaction.user.id }, channel);
+    const categoryTranscript = ticket.category_id ? db.prepare('SELECT transcript_channel_id FROM ticket_categories WHERE id=? AND guild_id=?').get(ticket.category_id, ticket.guild_id) : null;
+    await sendTranscript(interaction.guild, { ...settings, transcript_channel_id: categoryTranscript?.transcript_channel_id || settings?.transcript_channel_id }, { ...ticket, closed_by: interaction.user.id }, channel);
     await interaction.reply({ content: 'Ticket closed. The transcript was sent if a transcript channel is configured.', ephemeral: true });
     return true;
   }
