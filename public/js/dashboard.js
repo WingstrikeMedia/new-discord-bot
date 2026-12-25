@@ -463,6 +463,18 @@ async function loadModeration() {
           reason.textContent = item.reason;
           detail.append(reason);
         }
+        const extraDetails = [];
+        if (item.metadata?.channelId) extraDetails.push(`Channel ${item.metadata.channelId}`);
+        if (Number.isInteger(item.metadata?.count)) extraDetails.push(`${item.metadata.count} item(s)`);
+        if (item.metadata?.changes?.length) {
+          const changedFields = item.metadata.changes.slice(0, 6).map(change => change.key).filter(Boolean);
+          if (changedFields.length) extraDetails.push(`Changed: ${changedFields.join(', ')}`);
+        }
+        if (extraDetails.length) {
+          const extra = document.createElement('small');
+          extra.textContent = extraDetails.join(' · ');
+          detail.append(extra);
+        }
         row.append(detail);
         moderationActivity.append(row);
       }
