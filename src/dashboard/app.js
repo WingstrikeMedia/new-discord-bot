@@ -500,11 +500,121 @@ app.post('/api/guilds/:guildId/news/publish', requireLogin, requireManagedGuild,
   }
 });
 
+
+app.get('/api/guilds/:guildId/moderation', requireLogin, requireManagedGuild, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const channels = await guild.channels.fetch();
+    const botMember = await guild.members.fetchMe();
+    const logChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)).map(channel => ({ id: channel.id, name: channel.name }));
+    const settings = db.prepare('SELECT log_channel_id FROM moderation_settings WHERE guild_id=?').get(req.params.guildId) || { log_channel_id: '' };
+    const cases = db.prepare('SELECT id,target_id,moderator_id,action,reason,duration_ms,created_at FROM moderation_cases WHERE guild_id=? ORDER BY id DESC LIMIT 30').all(req.params.guildId);
+    res.json({ logChannels, settings, cases });
+  } catch (error) {
+    console.error('Moderation dashboard load error:', error);
+    res.status(500).json({ error: 'Could not load moderation settings. Check the bot channel permissions.' });
+  }
+});
+
+app.put('/api/guilds/:guildId/moderation/settings', requireLogin, requireManagedGuild, async (req, res) => {
+  const logChannelId = typeof req.body?.logChannelId === 'string' ? req.body.logChannelId : '';
+  try {
+    if (logChannelId) {
+      const guild = await client.guilds.fetch(req.params.guildId);
+      const channel = await guild.channels.fetch(logChannelId);
+      const botMember = await guild.members.fetchMe();
+      if (channel?.type !== ChannelType.GuildText || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)) {
+        return res.status(400).json({ error: 'Choose a text channel where the bot can send messages.' });
+      }
+    }
+    db.prepare(`INSERT INTO moderation_settings(guild_id,log_channel_id) VALUES(?,?)
+      ON CONFLICT(guild_id) DO UPDATE SET log_channel_id=excluded.log_channel_id,updated_at=CURRENT_TIMESTAMP`)
+      .run(req.params.guildId, logChannelId || null);
+    res.json({ success: true, logChannelId });
+  } catch (error) {
+    console.error('Moderation settings save error:', error);
+    res.status(500).json({ error: 'Could not save the moderation log channel.' });
+  }
+});
+
+app.get('/api/guilds/:guildId/tickets', requireLogin, requireManagedGuild, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const [channels, roles] = await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
+    const botMember = await guild.members.fetchMe();
+    const settings = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(req.params.guildId) || null;
+    const tickets = db.prepare('SELECT id,channel_id,user_id,status,claimed_by,closed_by,created_at,closed_at FROM tickets WHERE guild_id=? ORDER BY created_at DESC LIMIT 50').all(req.params.guildId);
+    const sendable = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)).map(channel => ({ id: channel.id, name: channel.name }));
+    const transcriptChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks | PermissionsBitField.Flags.AttachFiles)).map(channel => ({ id: channel.id, name: channel.name }));
+    const categories = channels.filter(channel => channel && channel.type === ChannelType.GuildCategory).map(channel => ({ id: channel.id, name: channel.name }));
+    const supportRoles = roles.filter(role => role.id !== guild.id && !role.managed).map(role => ({ id: role.id, name: role.name }));
+    res.json({
+      settings: settings ? { ...settings, support_roles: JSON.parse(settings.support_roles_json) } : null,
+      tickets, channels: sendable, transcriptChannels, categories, supportRoles,
+      canManageChannels: botMember.permissions.has(PermissionsBitField.Flags.ManageChannels)
+    });
+  } catch (error) {
+    console.error('Ticket dashboard load error:', error);
+    res.status(500).json({ error: 'Could not load ticket settings. Check the bot permissions.' });
+  }
+});
+
+app.post('/api/guilds/:guildId/tickets/panel', requireLogin, requireManagedGuild, async (req, res) => {
+  const { channelId, categoryId = '', transcriptChannelId = '', supportRoleIds = [], title, description } = req.body || {};
+  if (typeof channelId !== 'string' || typeof title !== 'string' || !title.trim() || title.length > 256 ||
+      typeof description !== 'string' || !description.trim() || description.length > 3500 || !Array.isArray(supportRoleIds) ||
+      supportRoleIds.length > 20 || supportRoleIds.some(id => typeof id !== 'string') || new Set(supportRoleIds).size !== supportRoleIds.length) {
+    return res.status(400).json({ error: 'Choose a panel channel, title, description and up to 20 unique support roles.' });
+  }
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const [channel, botMember, roles] = await Promise.all([guild.channels.fetch(channelId), guild.members.fetchMe(), guild.roles.fetch()]);
+    if (!botMember.permissions.has(PermissionsBitField.Flags.ManageChannels)) return res.status(403).json({ error: 'The bot needs Manage Channels permission to create private ticket channels.' });
+    if (channel?.type !== ChannelType.GuildText || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)) return res.status(400).json({ error: 'Choose a text channel where the bot can send messages and embeds.' });
+    if (categoryId) {
+      const category = await guild.channels.fetch(categoryId);
+      if (category?.type !== ChannelType.GuildCategory) return res.status(400).json({ error: 'Choose a valid category for ticket channels.' });
+    }
+    if (transcriptChannelId) {
+      const transcript = await guild.channels.fetch(transcriptChannelId);
+      if (transcript?.type !== ChannelType.GuildText || !transcript.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks | PermissionsBitField.Flags.AttachFiles)) return res.status(400).json({ error: 'Choose a valid transcript text channel where the bot can send messages.' });
+    }
+    if (supportRoleIds.some(id => !roles.has(id) || id === guild.id || roles.get(id).managed)) return res.status(400).json({ error: 'One or more support roles are invalid.' });
+    const previous = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(guild.id);
+    const embed = new EmbedBuilder().setColor(0x3986E8).setTitle(title.trim()).setDescription(description.trim()).setFooter({ text: 'Private support · One open ticket per member' });
+    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket:create').setLabel('Open a ticket').setStyle(ButtonStyle.Primary));
+    let message = null;
+    if (previous?.panel_channel_id === channel.id && previous.panel_message_id) {
+      const oldChannel = await guild.channels.fetch(previous.panel_channel_id).catch(() => null);
+      const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(previous.panel_message_id).catch(() => null) : null;
+      if (oldMessage) message = await oldMessage.edit({ embeds: [embed], components: [row] });
+    }
+    if (!message) {
+      if (previous?.panel_channel_id && previous?.panel_message_id) {
+        const oldChannel = await guild.channels.fetch(previous.panel_channel_id).catch(() => null);
+        const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(previous.panel_message_id).catch(() => null) : null;
+        if (oldMessage) await oldMessage.delete().catch(() => {});
+      }
+      message = await channel.send({ embeds: [embed], components: [row] });
+    }
+    db.prepare(`INSERT INTO ticket_settings(guild_id,panel_channel_id,panel_message_id,category_id,support_roles_json,transcript_channel_id,title,description)
+      VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(guild_id) DO UPDATE SET panel_channel_id=excluded.panel_channel_id,panel_message_id=excluded.panel_message_id,
+      category_id=excluded.category_id,support_roles_json=excluded.support_roles_json,transcript_channel_id=excluded.transcript_channel_id,
+      title=excluded.title,description=excluded.description,updated_at=CURRENT_TIMESTAMP`)
+      .run(guild.id, channel.id, message.id, categoryId || null, JSON.stringify(supportRoleIds), transcriptChannelId || null, title.trim(), description.trim());
+    res.json({ success: true, panelMessageId: message.id });
+  } catch (error) {
+    console.error('Ticket panel publish error:', error);
+    res.status(500).json({ error: 'Could not publish the ticket panel. Check Manage Channels and channel permissions.' });
+  }
+});
+
 app.get('/dashboard', requireLogin, (_req, res) => {
   res.sendFile(path.resolve(dirname, '../../public/dashboard.html'));
 });
 app.get('/dashboard/:page', requireLogin, (req, res) => {
-  const pages = new Set(['modules', 'community', 'news', 'design', 'surveys']);
+  const pages = new Set(['modules', 'community', 'news', 'design', 'surveys', 'moderation', 'tickets']);
   if (!pages.has(req.params.page)) return res.redirect('/dashboard');
   res.sendFile(path.resolve(dirname, '../../public/dashboard.html'));
 });

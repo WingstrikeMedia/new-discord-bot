@@ -5,6 +5,7 @@ import { commandMap } from './commands/index.js';
 import { buildPollEmbed, buildPollComponents } from './commands/poll.js';
 import { openSurveyModal, submitSurveyModal } from './commands/survey.js';
 import { db } from '../database/index.js';
+import { handleTicketInteraction } from './tickets.js';
 
 export const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
 
@@ -78,6 +79,10 @@ async function handleVerification(interaction) {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
+    if (interaction.isButton() && interaction.customId.startsWith('ticket:')) {
+      await handleTicketInteraction(interaction);
+      return;
+    }
     if (interaction.isChatInputCommand()) {
       const command = commandMap.get(interaction.commandName);
       if (command) await command.execute(interaction);

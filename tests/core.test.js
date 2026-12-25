@@ -19,3 +19,39 @@ test('Discord webhook tokens are encrypted and can be decrypted with the same se
     token_tag: encrypted.tag
   }, 'a-different-session-secret-with-at-least-32-characters'));
 });
+
+import { parseDuration } from '../src/bot/commands/moderation.js';
+
+test('moderation and ticket modules are available', () => {
+  assert.equal(modules.find(module => module.id === 'moderation')?.status, 'active');
+  assert.equal(modules.find(module => module.id === 'tickets')?.status, 'active');
+});
+
+test('moderation durations are parsed and capped at Discord’s 28-day limit', () => {
+  assert.equal(parseDuration('10m'), 600000);
+  assert.equal(parseDuration('2h'), 7200000);
+  assert.equal(parseDuration('7d'), 604800000);
+  assert.equal(parseDuration('4w'), 2419200000);
+  assert.equal(parseDuration('5w'), null);
+  assert.equal(parseDuration('0m'), null);
+  assert.equal(parseDuration('ten minutes'), null);
+});
+
+test('moderation cases and ticket settings persist with one open ticket per member', () => {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE moderation_cases(id INTEGER PRIMARY KEY AUTOINCREMENT,guild_id TEXT,target_id TEXT,moderator_id TEXT,action TEXT,reason TEXT,duration_ms INTEGER,expires_at TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE ticket_settings(guild_id TEXT PRIMARY KEY,panel_channel_id TEXT NOT NULL,panel_message_id TEXT,category_id TEXT,support_roles_json TEXT NOT NULL DEFAULT '[]',transcript_channel_id TEXT,title TEXT NOT NULL,description TEXT NOT NULL);
+    CREATE TABLE tickets(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,channel_id TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',claimed_by TEXT,closed_by TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,closed_at TEXT);
+    CREATE UNIQUE INDEX idx_tickets_one_open_per_user ON tickets(guild_id,user_id) WHERE status='open';
+  `);
+  db.prepare('INSERT INTO moderation_cases(guild_id,target_id,moderator_id,action,reason) VALUES(?,?,?,?,?)').run('g1','u1','m1','warn','Test warning');
+  assert.equal(db.prepare('SELECT COUNT(*) count FROM moderation_cases WHERE guild_id=?').get('g1').count, 1);
+  db.prepare('INSERT INTO ticket_settings(guild_id,panel_channel_id,title,description) VALUES(?,?,?,?)').run('g1','c1','Support','Open a ticket');
+  db.prepare('INSERT INTO tickets(id,guild_id,channel_id,user_id,status) VALUES(?,?,?,?,?)').run('t1','g1','tc1','u1','open');
+  assert.throws(() => db.prepare('INSERT INTO tickets(id,guild_id,channel_id,user_id,status) VALUES(?,?,?,?,?)').run('t2','g1','tc2','u1','open'));
+  db.prepare("UPDATE tickets SET status='closed' WHERE id='t1'").run();
+  db.prepare('INSERT INTO tickets(id,guild_id,channel_id,user_id,status) VALUES(?,?,?,?,?)').run('t2','g1','tc2','u1','open');
+  assert.equal(db.prepare('SELECT COUNT(*) count FROM tickets').get().count, 2);
+  db.close();
+});

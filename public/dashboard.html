@@ -20,6 +20,8 @@
         <a class="nav-link" data-page="news" href="/dashboard/news"><span class="nav-icon">▤</span><span>News publisher</span></a>
         <a class="nav-link" data-page="design" href="/dashboard/design"><span class="nav-icon">✦</span><span>Design studio</span></a>
         <a class="nav-link" data-page="surveys" href="/dashboard/surveys"><span class="nav-icon">☷</span><span>Polls & surveys</span></a>
+        <a class="nav-link" data-page="moderation" href="/dashboard/moderation"><span class="nav-icon">⚖</span><span>Moderation</span></a>
+        <a class="nav-link" data-page="tickets" href="/dashboard/tickets"><span class="nav-icon">▣</span><span>Tickets</span></a>
       </nav>
       <div class="sidebar-bottom"><span class="status-dot"></span><span>Bot platform online</span><small>Manage each server independently</small></div>
     </aside>
@@ -132,6 +134,60 @@
       <section class="section survey-highlight page-section" id="surveys" data-page-section="surveys">
         <div><p class="eyebrow">COMMUNITY FEEDBACK</p><h2>Polls & Surveys</h2><p class="muted">Enable these modules here, then create and manage polls or surveys using the bot's Discord commands. More dashboard controls are planned.</p></div>
         <span class="tag">Available</span>
+      </section>
+
+      <section class="section page-section" id="moderation" data-page-section="moderation">
+        <div class="section-heading"><div><p class="eyebrow">SERVER SAFETY</p><h2>Moderation</h2><p class="muted">Review moderation cases and choose where action logs are delivered. Moderators use the /mod commands in Discord.</p></div><span class="tag">Warnings · Timeout · Kick · Ban</span></div>
+        <div class="community-grid">
+          <form class="community-card" id="moderation-settings-form">
+            <h3>Moderation log</h3>
+            <p class="muted">Choose a private staff channel for moderation case notifications. Leave blank to disable log delivery.</p>
+            <label>Log channel<select name="logChannelId"><option value="">Do not send logs</option></select></label>
+            <button class="button primary" type="submit">Save moderation settings</button>
+            <p class="form-status" aria-live="polite"></p>
+          </form>
+          <div class="community-card">
+            <h3>Discord moderation commands</h3>
+            <p class="muted">Use these commands in your server. Discord permissions and role hierarchy are checked for every action.</p>
+            <ul class="command-list">
+              <li><code>/mod warn</code> — record a warning</li>
+              <li><code>/mod timeout</code> — timeout for a duration such as 10m, 2h or 7d (maximum 28d)</li>
+              <li><code>/mod kick</code> and <code>/mod ban</code> — remove members</li>
+              <li><code>/mod warnings</code> — view recent warnings</li>
+              <li><code>/mod clear-warnings</code> — clear a member’s warnings</li>
+            </ul>
+          </div>
+        </div>
+        <div class="community-card community-list"><h3>Recent moderation cases</h3><div id="moderation-cases" class="muted">Choose a server to load moderation cases.</div></div>
+      </section>
+
+      <section class="section page-section" id="tickets" data-page-section="tickets">
+        <div class="section-heading"><div><p class="eyebrow">MEMBER SUPPORT</p><h2>Ticket system</h2><p class="muted">Publish a support panel that creates private channels for members and your support team.</p></div><span class="tag">Private channels</span></div>
+        <div class="community-grid">
+          <form class="community-card" id="ticket-panel-form">
+            <h3>Ticket panel configuration</h3>
+            <label>Panel channel<select name="channelId" required><option value="">Loading channels…</option></select></label>
+            <label>Ticket category<select name="categoryId"><option value="">No category</option></select></label>
+            <label>Support roles<select name="supportRoleIds" multiple size="6"></select></label>
+            <label>Transcript channel (optional)<select name="transcriptChannelId"><option value="">Do not save transcripts</option></select></label>
+            <label>Panel title<input name="title" maxlength="256" required value="Need help?"></label>
+            <label>Panel description<textarea name="description" rows="4" maxlength="3500" required>Click the button below to open a private support ticket. Please describe your issue and our team will help you.</textarea></label>
+            <button class="button primary" type="submit">Publish / update ticket panel</button>
+            <p class="form-status" aria-live="polite"></p>
+            <p class="muted" id="ticket-panel-state">No ticket panel configured.</p>
+          </form>
+          <div class="community-card">
+            <h3>How tickets work</h3>
+            <ul class="command-list">
+              <li>Members can have one open ticket at a time.</li>
+              <li>Only the ticket owner, configured support roles and server managers can see the private channel.</li>
+              <li>Support staff can claim, close, reopen and delete closed tickets.</li>
+              <li>Closing can send the last 100 messages to the configured transcript channel.</li>
+            </ul>
+            <p class="muted" id="ticket-permission-note">The bot needs Manage Channels permission to create private ticket channels.</p>
+          </div>
+        </div>
+        <div class="community-card community-list"><h3>Recent tickets</h3><div id="ticket-list" class="muted">Choose a server to load its tickets.</div></div>
       </section>
       <footer>Wingstrike Community Platform · Server settings are isolated by Discord server</footer>
     </main>
