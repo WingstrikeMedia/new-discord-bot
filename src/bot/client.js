@@ -64,6 +64,7 @@ async function handleVerification(interaction) {
   const member = await guild.members.fetch(interaction.user.id);
   const botMember = await guild.members.fetchMe();
   const roles = await guild.roles.fetch();
+  if (!botMember.permissions.has(PermissionsBitField.Flags.ManageRoles)) return interaction.reply({ content: 'The bot needs Manage Roles permission to verify members.', ephemeral: true });
   const verified = roles.get(panel.verified_role_id);
   const unverified = panel.unverified_role_id ? roles.get(panel.unverified_role_id) : null;
   if (!verified || verified.managed || verified.permissions.has(PermissionsBitField.Flags.Administrator) || verified.position >= botMember.roles.highest.position || (unverified && (unverified.managed || unverified.position >= botMember.roles.highest.position))) {
