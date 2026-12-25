@@ -1,6 +1,7 @@
 import { EmbedBuilder, SlashCommandBuilder, PermissionsBitField } from 'discord.js';
 import { db } from '../../database/index.js';
 import { isModuleEnabled } from '../../services/guild-settings.js';
+import { recordModerationActivity } from '../../services/moderation-activity.js';
 
 const F = PermissionsBitField.Flags;
 const permissionFor = {
@@ -64,6 +65,7 @@ function saveCase(guild, moderator, target, action, reason, duration = null) {
   const result = db.prepare('INSERT INTO moderation_cases(guild_id,target_id,moderator_id,action,reason,duration_ms,expires_at) VALUES(?,?,?,?,?,?,?)')
     .run(guild.id, target.id, moderator.id, action, reason, duration, expiresAt);
   const record = db.prepare('SELECT * FROM moderation_cases WHERE id=?').get(result.lastInsertRowid);
+  recordModerationActivity({ guildId: guild.id, actorId: moderator.id, targetId: target.id, action, reason, source: 'slash_command', metadata: { caseId: record.id, durationMs: duration } });
   void logCase(guild, record);
   return record;
 }
@@ -77,11 +79,13 @@ export async function execute(interaction) {
   const user = interaction.options.getUser('user', true);
   if (action === 'warnings') {
     const rows = db.prepare("SELECT id,reason,moderator_id,created_at FROM moderation_cases WHERE guild_id=? AND target_id=? AND action='warn' ORDER BY id DESC LIMIT 10").all(interaction.guildId, user.id);
+    recordModerationActivity({ guildId: interaction.guildId, actorId: interaction.user.id, targetId: user.id, action: 'view_warnings', reason: `Viewed warning history (${rows.length} warning(s))`, source: 'slash_command', metadata: { resultCount: rows.length } });
     const description = rows.length ? rows.map(row => `**#${row.id}** · ${row.reason.slice(0,180)}\nBy <@${row.moderator_id}> · ${row.created_at}`).join('\n\n') : 'No warnings recorded for this member.';
     return interaction.reply({ embeds: [new EmbedBuilder().setTitle(`Warnings · ${user.tag}`).setDescription(description).setColor(0xE0A12E)], ephemeral: true });
   }
   if (action === 'clear-warnings') {
     const result = db.prepare("DELETE FROM moderation_cases WHERE guild_id=? AND target_id=? AND action='warn'").run(interaction.guildId, user.id);
+    recordModerationActivity({ guildId: interaction.guildId, actorId: interaction.user.id, targetId: user.id, action: 'clear_warnings', reason: `Cleared ${result.changes} warning(s)`, source: 'slash_command', metadata: { clearedCount: result.changes } });
     return interaction.reply({ content: `Cleared ${result.changes} warning(s) for <@${user.id}>.`, ephemeral: true });
   }
   const reason = action === 'timeout' ? interaction.options.getString('reason', true).trim() : action === 'warn' || action === 'kick' || action === 'ban' ? interaction.options.getString('reason', true).trim() : 'No reason provided';
