@@ -603,7 +603,7 @@ app.post('/api/guilds/:guildId/tickets/panel', requireLogin, requireManagedGuild
         const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(previous.panel_message_id).catch(() => null) : null;
         if (oldMessage) await oldMessage.delete().catch(() => {});
       }
-      message = await channel.send({ embeds: [embed], components: [row] });
+      message = await channel.send({ embeds: [embed], components: categoryRows });
     }
     db.prepare(`INSERT INTO ticket_settings(guild_id,panel_channel_id,panel_message_id,category_id,support_roles_json,transcript_channel_id,title,description)
       VALUES(?,?,?,?,?,?,?,?)
