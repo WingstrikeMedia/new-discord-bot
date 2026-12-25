@@ -84,3 +84,27 @@ test('moderator activity is isolated per guild and deduplicates Discord audit lo
   assert.equal(db.prepare('SELECT COUNT(*) count FROM moderation_activity').get().count, 2);
   db.close();
 });
+
+
+test('ticket categories are isolated per guild and store routing and priority settings', () => {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE ticket_categories (
+      id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL,
+      channel_category_id TEXT, support_roles_json TEXT NOT NULL DEFAULT '[]',
+      transcript_channel_id TEXT, default_priority TEXT NOT NULL DEFAULT 'normal'
+    );
+    CREATE INDEX idx_ticket_categories_guild ON ticket_categories(guild_id);
+    CREATE TABLE tickets (
+      id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, category_id TEXT, priority TEXT NOT NULL DEFAULT 'normal'
+    );
+  `);
+  const add = db.prepare('INSERT INTO ticket_categories(id,guild_id,name,channel_category_id,support_roles_json,transcript_channel_id,default_priority) VALUES(?,?,?,?,?,?,?)');
+  add.run('cat-a','guild-a','Technical','discord-category-a','["role-a"]','transcript-a','high');
+  add.run('cat-b','guild-b','Billing','discord-category-b','["role-b"]',null,'urgent');
+  db.prepare('INSERT INTO tickets(id,guild_id,category_id,priority) VALUES(?,?,?,?)').run('ticket-a','guild-a','cat-a','high');
+  assert.equal(db.prepare('SELECT COUNT(*) count FROM ticket_categories WHERE guild_id=?').get('guild-a').count,1);
+  assert.equal(db.prepare('SELECT name FROM ticket_categories WHERE guild_id=?').get('guild-b').name,'Billing');
+  assert.equal(db.prepare('SELECT priority FROM tickets WHERE id=?').get('ticket-a').priority,'high');
+  db.close();
+});

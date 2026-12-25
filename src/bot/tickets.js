@@ -1,3 +1,4 @@
+import '../services/ticket-schema.js';
 import { randomUUID } from 'node:crypto';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionsBitField } from 'discord.js';
 import { db } from '../database/index.js';
@@ -10,16 +11,20 @@ const ticketButtons = (id, closed = false) => new ActionRowBuilder().addComponen
   new ButtonBuilder().setCustomId(`ticket:${closed ? 'delete' : 'close'}:${id}`).setLabel(closed ? 'Delete ticket' : 'Close ticket').setStyle(ButtonStyle.Danger)
 );
 
-async function createTicket(interaction) {
+async function createTicket(interaction, categoryId = null) {
   if (!isModuleEnabled(interaction.guildId, 'tickets')) return interaction.reply({ content: 'The Tickets module is disabled. Enable it in the dashboard first.', ephemeral: true });
   const settings = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(interaction.guildId);
   if (!settings) return interaction.reply({ content: 'Tickets have not been configured by this server’s administrators yet.', ephemeral: true });
+  const ticketCategory = categoryId ? db.prepare('SELECT * FROM ticket_categories WHERE id=? AND guild_id=?').get(categoryId, interaction.guildId) : null;
+  if (categoryId && !ticketCategory) return interaction.reply({ content: 'This ticket category is no longer available.', ephemeral: true });
   const existing = db.prepare("SELECT channel_id FROM tickets WHERE guild_id=? AND user_id=? AND status='open'").get(interaction.guildId, interaction.user.id);
   if (existing) return interaction.reply({ content: `You already have an open ticket: <#${existing.channel_id}>.`, ephemeral: true });
   await interaction.deferReply({ ephemeral: true });
   const guild = interaction.guild;
   const roles = await guild.roles.fetch();
-  const supportRoles = JSON.parse(settings.support_roles_json).filter(id => roles.has(id));
+  const supportRoles = JSON.parse(ticketCategory?.support_roles_json || settings.support_roles_json).filter(id => roles.has(id));
+  const channelCategoryId = ticketCategory?.channel_category_id || settings.category_id;
+  const priority = ticketCategory?.default_priority || 'normal';
   const staffRoles = roles.filter(role => role.id !== guild.id && (role.permissions.has(F.ManageChannels) || role.permissions.has(F.ManageGuild))).map(role => role.id);
   const accessRoles = [...new Set([...supportRoles, ...staffRoles])];
   const overwrites = [
@@ -33,16 +38,17 @@ async function createTicket(interaction) {
     channel = await guild.channels.create({
       name: `ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 18) || 'member'}`,
       type: ChannelType.GuildText,
-      ...(settings.category_id && guild.channels.cache.has(settings.category_id) ? { parent: settings.category_id } : {}),
+      ...(channelCategoryId && guild.channels.cache.has(channelCategoryId) ? { parent: channelCategoryId } : {}),
       permissionOverwrites: overwrites,
       reason: `Support ticket opened by ${interaction.user.tag}`
     });
     const ticketId = randomUUID();
-    db.prepare('INSERT INTO tickets(id,guild_id,channel_id,user_id,status) VALUES(?,?,?,?,?)').run(ticketId, guild.id, channel.id, interaction.user.id, 'open');
-    recordModerationActivity({ guildId: guild.id, actorId: interaction.user.id, targetId: interaction.user.id, action: 'ticket_opened', reason: 'Opened a support ticket', source: 'ticket', metadata: { ticketId, channelId: channel.id } });
-    const embed = new EmbedBuilder().setColor(0x3986E8).setTitle(settings.title || 'Support ticket')
-      .setDescription((settings.description || 'Please describe how our team can help. A support team member will be with you shortly.').slice(0,4000))
-      .addFields({ name: 'Opened by', value: `<@${interaction.user.id}>`, inline: true }, { name: 'Ticket', value: ticketId.slice(0,8), inline: true }).setTimestamp();
+    db.prepare('INSERT INTO tickets(id,guild_id,channel_id,user_id,status,category_id,priority) VALUES(?,?,?,?,?,?,?)').run(ticketId, guild.id, channel.id, interaction.user.id, 'open', ticketCategory?.id || null, priority);
+    recordModerationActivity({ guildId: guild.id, actorId: interaction.user.id, targetId: interaction.user.id, action: 'ticket_opened', reason: 'Opened a support ticket', source: 'ticket', metadata: { ticketId, channelId: channel.id, categoryId: ticketCategory?.id || null, categoryName: ticketCategory?.name || 'General', priority } });
+    const embedColor = /^#[0-9a-f]{6}$/i.test(ticketCategory?.color || '') ? Number.parseInt(ticketCategory.color.slice(1),16) : 0x3986E8;
+    const embed = new EmbedBuilder().setColor(embedColor).setTitle(ticketCategory?.name || settings.title || 'Support ticket')
+      .setDescription((ticketCategory?.description || settings.description || 'Please describe how our team can help. A support team member will be with you shortly.').slice(0,4000))
+      .addFields({ name: 'Opened by', value: `<@${interaction.user.id}>`, inline: true }, { name: 'Ticket', value: ticketId.slice(0,8), inline: true }, { name: 'Priority', value: priority.toUpperCase(), inline: true }).setTimestamp();
     await channel.send({ content: `<@${interaction.user.id}> ${supportRoles.map(id => `<@&${id}>`).join(' ')}`.trim(), embeds: [embed], components: [ticketButtons(ticketId)], allowedMentions: { users: [interaction.user.id], roles: supportRoles } });
     await interaction.editReply({ content: `Your ticket has been created: <#${channel.id}>.` });
   } catch (error) {
@@ -78,7 +84,7 @@ async function sendTranscript(guild, settings, ticket, channel) {
 export async function handleTicketInteraction(interaction) {
   if (!interaction.isButton() || !interaction.customId.startsWith('ticket:')) return false;
   const [, action, ticketId] = interaction.customId.split(':');
-  if (action === 'create') { await createTicket(interaction); return true; }
+  if (action === 'create') { await createTicket(interaction, ticketId || null); return true; }
   const ticket = db.prepare('SELECT * FROM tickets WHERE id=? AND guild_id=?').get(ticketId, interaction.guildId);
   if (!ticket) { await interaction.reply({ content: 'This ticket is no longer available.', ephemeral: true }); return true; }
   const settings = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(interaction.guildId);
@@ -103,7 +109,8 @@ export async function handleTicketInteraction(interaction) {
     await channel.permissionOverwrites.edit(ticket.user_id, { SendMessages: false }, 'Ticket closed');
     await channel.setName(`closed-${channel.name}`.slice(0,100)).catch(() => {});
     await interaction.message.edit({ components: [ticketButtons(ticket.id, true)] });
-    await sendTranscript(interaction.guild, settings, { ...ticket, closed_by: interaction.user.id }, channel);
+    const categoryTranscript = ticket.category_id ? db.prepare('SELECT transcript_channel_id FROM ticket_categories WHERE id=? AND guild_id=?').get(ticket.category_id, ticket.guild_id) : null;
+    await sendTranscript(interaction.guild, { ...settings, transcript_channel_id: categoryTranscript?.transcript_channel_id || settings?.transcript_channel_id }, { ...ticket, closed_by: interaction.user.id }, channel);
     await interaction.reply({ content: 'Ticket closed. The transcript was sent if a transcript channel is configured.', ephemeral: true });
     return true;
   }

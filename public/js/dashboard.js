@@ -421,6 +421,9 @@ const moderationSettingsForm = document.querySelector('#moderation-settings-form
 const moderationCases = document.querySelector('#moderation-cases');
 const moderationActivity = document.querySelector('#moderation-activity');
 const ticketPanelForm = document.querySelector('#ticket-panel-form');
+const ticketCategoryForm=document.querySelector('#ticket-category-form');
+const ticketCategoryList=document.querySelector('#ticket-category-list');
+const ticketCategoryCancel=document.querySelector('#ticket-category-cancel');
 const ticketPanelState = document.querySelector('#ticket-panel-state');
 const ticketList = document.querySelector('#ticket-list');
 const ticketPermissionNote = document.querySelector('#ticket-permission-note');
@@ -538,6 +541,7 @@ async function loadTickets() {
     } else {
       ticketPanelState.textContent = 'No ticket panel configured.';
     }
+    if(ticketCategoryForm){setOptions(ticketCategoryForm.elements.channelCategoryId,data.categories,'Use default');setOptions(ticketCategoryForm.elements.transcriptChannelId,data.transcriptChannels,'Use default');setOptions(ticketCategoryForm.elements.supportRoleIds,data.supportRoles,'',true);renderTicketCategories(data.ticketCategories||[]);}
     ticketList.replaceChildren();
     if (!data.tickets.length) { ticketList.textContent = 'No tickets have been opened in this server yet.'; return; }
     for (const ticket of data.tickets) {
@@ -585,6 +589,12 @@ ticketPanelForm?.addEventListener('submit', async event => {
   } catch (error) { status.textContent = error.message; }
   finally { button.disabled = false; }
 });
+
+
+function renderTicketCategories(items){if(!ticketCategoryList)return;ticketCategoryList.replaceChildren();if(!items.length){ticketCategoryList.textContent='No custom categories yet.';return;}for(const item of items){const row=document.createElement('div');row.className='panel-row';const info=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=`${item.emoji} ${item.name}`;meta.textContent=`${item.default_priority.toUpperCase()} priority · ${item.support_roles.length} support role(s)`;info.append(title,meta);const edit=document.createElement('button');edit.type='button';edit.className='button subtle';edit.textContent='Edit';edit.addEventListener('click',()=>{ticketCategoryForm.dataset.editId=item.id;ticketCategoryForm.elements.name.value=item.name;ticketCategoryForm.elements.emoji.value=item.emoji;ticketCategoryForm.elements.description.value=item.description;ticketCategoryForm.elements.color.value=item.color;ticketCategoryForm.elements.channelCategoryId.value=item.channel_category_id||'';ticketCategoryForm.elements.transcriptChannelId.value=item.transcript_channel_id||'';ticketCategoryForm.elements.defaultPriority.value=item.default_priority;const selected=new Set(item.support_roles);for(const option of ticketCategoryForm.elements.supportRoleIds.options)option.selected=selected.has(option.value);ticketCategoryForm.querySelector('button[type=submit]').textContent='Save category';ticketCategoryCancel.hidden=false;});const del=document.createElement('button');del.type='button';del.className='button subtle';del.textContent='Delete';del.addEventListener('click',async()=>{if(!confirm(`Delete category ${item.name}?`))return;try{await api(`/api/guilds/${select.value}/tickets/categories/${item.id}`,{method:'DELETE'});await loadTickets();}catch(e){alert(e.message);}});row.append(info,edit,del);ticketCategoryList.append(row);}}
+function resetTicketCategoryForm(){delete ticketCategoryForm.dataset.editId;ticketCategoryForm.reset();ticketCategoryForm.elements.emoji.value='🎫';ticketCategoryForm.elements.color.value='#3986E8';ticketCategoryForm.elements.defaultPriority.value='normal';ticketCategoryForm.querySelector('button[type=submit]').textContent='Create category';ticketCategoryCancel.hidden=true;}
+ticketCategoryCancel?.addEventListener('click',resetTicketCategoryForm);
+ticketCategoryForm?.addEventListener('submit',async e=>{e.preventDefault();const f=ticketCategoryForm,values=new FormData(f),editId=f.dataset.editId;const payload={name:values.get('name'),emoji:values.get('emoji'),description:values.get('description'),color:values.get('color'),channelCategoryId:values.get('channelCategoryId'),transcriptChannelId:values.get('transcriptChannelId'),defaultPriority:values.get('defaultPriority'),supportRoleIds:[...f.elements.supportRoleIds.selectedOptions].map(o=>o.value)};const status=f.querySelector('.form-status'),button=f.querySelector('button[type=submit]');button.disabled=true;try{await api(`/api/guilds/${select.value}/tickets/categories${editId?'/'+editId:''}`,{method:editId?'PATCH':'POST',body:JSON.stringify(payload)});status.textContent='Category saved.';resetTicketCategoryForm();await loadTickets();}catch(err){status.textContent=err.message;}finally{button.disabled=false;}});
 
 const loadWithModerationAndTickets = load;
 load = async function () {
