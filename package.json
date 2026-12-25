@@ -1,8 +1,8 @@
 {
-  "name": "new-discord-bot",
+  "name": "orbitbot",
   "version": "0.1.2",
   "private": true,
-  "description": "A hosted multi-server Discord bot with a public web dashboard.",
+  "description": "OrbitBot is a hosted multi-server Discord bot with a public web dashboard.",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
