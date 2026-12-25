@@ -17,6 +17,7 @@
       <a class="nav-link" href="#modules">Modules</a>
       <a class="nav-link" href="#community">Community management</a>
       <a class="nav-link" href="#news">News publisher</a>
+      <a class="nav-link" href="#design-studio">Design studio</a>
       <a class="nav-link" href="#surveys">Polls & Surveys</a>
       <div class="sidebar-bottom"><span class="status-dot"></span> Hosted bot platform</div>
     </aside>
@@ -87,6 +88,45 @@
         </div>
         <div class="community-card community-list"><h3>Recent announcements</h3><div id="news-history" class="muted">Choose a server to load its news history.</div></div>
       </section>
+      <section class="section" id="design-studio">
+        <div class="section-heading"><div><p class="eyebrow">MESSAGE APPEARANCE</p><h2>Design studio</h2><p class="muted">Customize the embeds, webhook identity and controls used by this server.</p></div><span class="tag">Per-server design</span></div>
+        <div class="community-grid">
+          <form class="community-card" id="design-form">
+            <label>Message type<select id="design-kind" name="kind"><option value="news">News webhook</option><option value="roles">Role selector panel</option><option value="verification">Rules & verification panel</option></select></label>
+            <label>Embed accent color<input type="color" name="color" value="#5865F2" data-design-field="color"></label>
+            <label>Author label<input name="author" maxlength="256" placeholder="Community announcements" data-design-field="author"></label>
+            <label>Footer text<input name="footer" maxlength="2048" placeholder="Powered by Community Bot" data-design-field="footer"></label>
+            <label>Thumbnail image URL<input name="thumbnailUrl" type="url" placeholder="https://example.com/logo.png" data-design-field="thumbnailUrl"></label>
+            <label>Large image URL<input name="imageUrl" type="url" placeholder="https://example.com/banner.png" data-design-field="imageUrl"></label>
+            <div class="design-specific" data-design-for="news">
+              <label>Webhook display name<input name="webhookName" maxlength="80" placeholder="Server News" data-design-field="webhookName"></label>
+              <label>Webhook avatar URL<input name="webhookAvatarUrl" type="url" placeholder="https://example.com/avatar.png" data-design-field="webhookAvatarUrl"></label>
+            </div>
+            <div class="design-specific" data-design-for="roles" hidden>
+              <label>Dropdown placeholder<input name="selectPlaceholder" maxlength="150" placeholder="Choose your roles" data-design-field="selectPlaceholder"></label>
+            </div>
+            <div class="design-specific" data-design-for="verification" hidden>
+              <label>Acceptance button label<input name="buttonLabel" maxlength="80" placeholder="I Agree" data-design-field="buttonLabel"></label>
+            </div>
+            <button class="button primary" type="submit">Save design</button>
+            <p class="form-status" aria-live="polite"></p>
+          </form>
+          <div class="community-card design-preview-card">
+            <h3>Live preview</h3>
+            <p class="muted">Approximation of the Discord embed appearance.</p>
+            <div id="design-preview" class="design-preview">
+              <div class="design-preview-content">
+                <small id="design-preview-author">Community announcements</small>
+                <strong id="design-preview-title">A message title</strong>
+                <p id="design-preview-body">Your message content will appear here. The selected accent color and footer are previewed live.</p>
+                <small id="design-preview-footer">Powered by Community Bot</small>
+              </div>
+            </div>
+            <p class="muted">Saved designs are used for future messages. To restyle an existing role or rules panel, edit and save that panel to republish it.</p>
+          </div>
+        </div>
+      </section>
+
       <section class="section survey-highlight" id="surveys">
         <div><p class="eyebrow">COMMUNITY FEEDBACK</p><h2>Polls & Surveys</h2><p class="muted">Enable these modules here, then create and manage polls or surveys using the bot's Discord commands. More dashboard controls are planned.</p></div>
         <span class="tag">Available</span>
