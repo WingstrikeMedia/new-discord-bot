@@ -16,8 +16,7 @@ CREATE TABLE IF NOT EXISTS survey_responses(id INTEGER PRIMARY KEY AUTOINCREMENT
 CREATE TABLE IF NOT EXISTS survey_answers(id INTEGER PRIMARY KEY AUTOINCREMENT,response_id INTEGER NOT NULL,question_id INTEGER NOT NULL,answer_text TEXT,selected_option_id INTEGER,FOREIGN KEY(response_id) REFERENCES survey_responses(id) ON DELETE CASCADE,FOREIGN KEY(question_id) REFERENCES survey_questions(id) ON DELETE CASCADE,FOREIGN KEY(selected_option_id) REFERENCES survey_options(id) ON DELETE SET NULL);
 CREATE INDEX IF NOT EXISTS idx_polls_guild_status ON polls(guild_id,status);CREATE INDEX IF NOT EXISTS idx_surveys_guild_status ON surveys(guild_id,status);CREATE INDEX IF NOT EXISTS idx_survey_questions_survey ON survey_questions(survey_id,position);`);
 
-
-CREATE TABLE IF NOT EXISTS role_panels (
+db.exec(`CREATE TABLE IF NOT EXISTS role_panelsCREATE TABLE IF NOT EXISTS role_panels (
   id TEXT PRIMARY KEY,
   guild_id TEXT NOT NULL,
   channel_id TEXT NOT NULL,
@@ -57,3 +56,4 @@ CREATE TABLE IF NOT EXISTS verification_acceptances (
   PRIMARY KEY(panel_id,user_id),
   FOREIGN KEY(panel_id) REFERENCES verification_panels(id) ON DELETE CASCADE
 );
+`);
