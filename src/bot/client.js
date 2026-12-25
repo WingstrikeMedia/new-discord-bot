@@ -2,7 +2,7 @@ import { Client, Events, GatewayIntentBits, PermissionsBitField } from 'discord.
 import { config } from '../config.js';
 import { ensureGuild } from '../services/guild-settings.js';
 import { commandMap } from './commands/index.js';
-import { buildPollEmbed } from './commands/poll.js';
+import { buildPollEmbed, buildPollComponents } from './commands/poll.js';
 import { openSurveyModal, submitSurveyModal } from './commands/survey.js';
 import { db } from '../database/index.js';
 
@@ -74,6 +74,16 @@ client.on(Events.InteractionCreate, async interaction => {
     }
     if (interaction.isButton() && interaction.customId.startsWith('verify:accept:')) {
       await handleVerification(interaction);
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('poll:close:')) {
+      const id = interaction.customId.split(':')[2];
+      const poll = db.prepare('SELECT * FROM polls WHERE id=? AND guild_id=?').get(id, interaction.guildId);
+      if (!poll || poll.status !== 'open') return interaction.reply({ content: 'This poll is already closed or unavailable.', ephemeral: true });
+      if (poll.creator_id !== interaction.user.id && !interaction.memberPermissions?.has('ManageGuild')) return interaction.reply({ content: 'Only the poll creator or a server manager can close this poll.', ephemeral: true });
+      db.prepare("UPDATE polls SET status='closed',closed_at=CURRENT_TIMESTAMP WHERE id=?").run(id);
+      const options = JSON.parse(poll.options_json);
+      await interaction.update({ embeds: [buildPollEmbed(id, poll.question, options)], components: buildPollComponents(id, options, true) });
       return;
     }
     if (interaction.isButton() && interaction.customId.startsWith('poll:')) {
