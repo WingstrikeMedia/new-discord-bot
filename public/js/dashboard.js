@@ -127,8 +127,8 @@ async function loadCommunity() {
     const data = await api(`/api/guilds/${guildId}/community`);
     panels.replaceChildren();
     const entries = [
-      ...data.rolePanels.map(panel => ({ kind: 'Role selector', title: panel.title, channel: panel.channel_id, id: panel.id })),
-      ...data.verificationPanels.map(panel => ({ kind: 'Rules & verification', title: panel.title, channel: panel.channel_id, id: panel.id }))
+      ...data.rolePanels.map(panel => ({ kind: 'Role selector', title: panel.title, channel: panel.channel_id, id: panel.id, panel })),
+      ...data.verificationPanels.map(panel => ({ kind: 'Rules & verification', title: panel.title, channel: panel.channel_id, id: panel.id, panel }))
     ];
     if (!entries.length) { panels.textContent = 'No panels published for this server yet.'; return; }
     for (const entry of entries) {
@@ -138,7 +138,32 @@ async function loadCommunity() {
       label.textContent = `${entry.kind}: ${entry.title}`;
       const meta = document.createElement('small');
       meta.textContent = `Channel ${entry.channel} · ID ${entry.id.slice(0,8)}`;
-      row.append(label, meta);
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'button subtle';
+      edit.textContent = 'Edit';
+      edit.addEventListener('click', () => {
+        if (entry.kind === 'Role selector') {
+          roleForm.dataset.editId = entry.id;
+          roleForm.elements.title.value = entry.panel.title;
+          roleForm.elements.channelId.value = entry.panel.channel_id;
+          roleForm.elements.description.value = entry.panel.description || '';
+          const allowed = new Set(entry.panel.roles || []);
+          for (const option of roleForm.elements.roleIds.options) option.selected = allowed.has(option.value);
+          roleForm.querySelector('button[type="submit"]').textContent = 'Save role selector';
+          roleForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          verificationForm.dataset.editId = entry.id;
+          verificationForm.elements.title.value = entry.panel.title;
+          verificationForm.elements.channelId.value = entry.panel.channel_id;
+          verificationForm.elements.rulesText.value = entry.panel.rules_text;
+          verificationForm.elements.verifiedRoleId.value = entry.panel.verified_role_id;
+          verificationForm.elements.unverifiedRoleId.value = entry.panel.unverified_role_id || '';
+          verificationForm.querySelector('button[type="submit"]').textContent = 'Save rules panel';
+          verificationForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+      row.append(label, meta, edit);
       panels.append(row);
     }
   } catch (error) {
@@ -152,9 +177,13 @@ async function submitCommunityForm(form, endpoint, payload) {
   button.disabled = true;
   status.textContent = 'Publishing…';
   try {
-    await api(`/api/guilds/${select.value}/community/${endpoint}`, { method: 'POST', body: JSON.stringify(payload) });
-    status.textContent = 'Published successfully.';
+    const editId = form.dataset.editId;
+    const url = `/api/guilds/${select.value}/community/${endpoint}${editId ? `/${editId}` : ''}`;
+    await api(url, { method: editId ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+    status.textContent = editId ? 'Changes saved.' : 'Published successfully.';
+    delete form.dataset.editId;
     form.reset();
+    button.textContent = endpoint === 'role-panels' ? 'Publish role selector' : 'Publish rules panel';
     await loadCommunity();
   } catch (error) {
     status.textContent = error.message;
