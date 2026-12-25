@@ -1,6 +1,6 @@
 import express from 'express';
 import session from 'express-session';
-import connectSqlite3 from 'connect-sqlite3';
+import { SQLiteSessionStore } from './sqlite-session-store.js';
 import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,6 @@ import { getGuildModules, setModuleEnabled, ensureGuild } from '../services/guil
 import { client } from '../bot/client.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
-const SQLiteStore = connectSqlite3(session);
 const dataDir = path.resolve(dirname, '../../data');
 export const app = express();
 
@@ -21,7 +20,7 @@ app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 app.use(session({
-  store: new SQLiteStore({ db: 'sessions.sqlite', dir: dataDir, table: 'sessions' }),
+  store: new SQLiteSessionStore(path.join(dataDir, 'sessions.sqlite')),
   name: 'community_bot_session',
   secret: config.sessionSecret,
   resave: false,
