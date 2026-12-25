@@ -471,7 +471,7 @@ async function loadTickets() {
   try {
     const data = await api(`/api/guilds/${select.value}/tickets`);
     setOptions(ticketPanelForm.elements.channelId, data.channels, 'Choose a panel channel…');
-    setOptions(ticketPanelForm.elements.transcriptChannelId, data.channels, 'Do not save transcripts');
+    setOptions(ticketPanelForm.elements.transcriptChannelId, data.transcriptChannels, 'Do not save transcripts');
     setOptions(ticketPanelForm.elements.categoryId, data.categories, 'No category');
     setOptions(ticketPanelForm.elements.supportRoleIds, data.supportRoles, '', true);
     ticketPermissionNote.textContent = data.canManageChannels
