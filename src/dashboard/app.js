@@ -137,7 +137,7 @@ app.get('/auth/discord/callback', async (req, res) => {
 app.post('/logout', requireLogin, (req, res) => req.session.destroy(() => res.redirect('/')));
 app.get('/api/me', requireLogin, (req, res) => res.json({
   user: req.session.user,
-  guilds: manageableGuilds(req).map(({ id, name, icon }) => ({ id, name, icon }))
+  guilds: (req.session.guilds || []).filter((guild) => { const permissions = BigInt(guild.permissions); return (permissions & 0x8n) === 0x8n || (permissions & 0x20n) === 0x20n; }).map(({ id, name, icon }) => ({ id, name, icon, botInstalled: client.guilds.cache.has(id) }))
 }));
 
 app.get('/api/guilds/:guildId/modules', requireLogin, (req, res) => {

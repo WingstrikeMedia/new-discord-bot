@@ -89,20 +89,50 @@ async function init() {
     const data = await api('/api/me');
     user.textContent = data.user.username;
     select.replaceChildren();
-    for (const guild of data.guilds) {
+    const installedGuilds = data.guilds.filter(guild => guild.botInstalled);
+    const missingGuilds = data.guilds.filter(guild => !guild.botInstalled);
+    for (const guild of installedGuilds) {
       const option = document.createElement('option');
       option.value = guild.id;
       option.textContent = guild.name;
       select.append(option);
     }
-    if (!data.guilds.length) {
+    let invitePanel = document.querySelector('#servers-to-add');
+    if (!invitePanel) {
+      invitePanel = document.createElement('section');
+      invitePanel.id = 'servers-to-add';
+      invitePanel.className = 'server-empty';
+      select.closest('.server-select-label')?.insertAdjacentElement('afterend', invitePanel);
+    }
+    invitePanel.replaceChildren();
+    if (missingGuilds.length) {
+      const heading = document.createElement('h3');
+      heading.textContent = 'Your other servers';
+      const description = document.createElement('p');
+      description.className = 'muted';
+      description.textContent = 'Add OrbitBot to these servers to manage them from this dashboard.';
+      invitePanel.append(heading, description);
+      for (const guild of missingGuilds) {
+        const row = document.createElement('p');
+        const link = document.createElement('a');
+        link.className = 'button primary';
+        link.href = `/invite/${encodeURIComponent(guild.id)}`;
+        link.textContent = `Add OrbitBot to ${guild.name}`;
+        row.append(link);
+        invitePanel.append(row);
+      }
+      invitePanel.hidden = false;
+    } else {
+      invitePanel.hidden = true;
+    }
+    if (!installedGuilds.length) {
       const option = document.createElement('option');
       option.value = '';
-      option.textContent = 'No managed servers';
+      option.textContent = 'No servers with OrbitBot installed';
       select.append(option);
       empty.hidden = false;
-      if (grid) grid.textContent = 'Invite the bot to a server you manage to begin configuring it.';
-      if (count) count.textContent = 'No servers';
+      if (grid) grid.textContent = 'Use the Add OrbitBot links above to install the bot in your servers.';
+      if (count) count.textContent = 'No connected servers';
       return;
     }
     empty.hidden = true;
