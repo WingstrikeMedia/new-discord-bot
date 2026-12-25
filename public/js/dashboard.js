@@ -4,7 +4,9 @@ const pageTitles = {
   community: 'Roles & verification',
   news: 'News publisher',
   design: 'Design studio',
-  surveys: 'Polls & surveys'
+  surveys: 'Polls & surveys',
+  moderation: 'Moderation',
+  tickets: 'Tickets'
 };
 const currentPage = location.pathname.split('/').filter(Boolean)[1] || 'overview';
 document.querySelectorAll('[data-page-section]').forEach(section => {
@@ -374,6 +376,134 @@ function applyDesignToForm(design = {}) {
     field.value = design[field.dataset.designField] ?? (field.name === 'color' ? '#5865F2' : '');
   }
   updateDesignPreview();
+ 
+const moderationSettingsForm = document.querySelector('#moderation-settings-form');
+const moderationCases = document.querySelector('#moderation-cases');
+const ticketPanelForm = document.querySelector('#ticket-panel-form');
+const ticketPanelState = document.querySelector('#ticket-panel-state');
+const ticketList = document.querySelector('#ticket-list');
+const ticketPermissionNote = document.querySelector('#ticket-permission-note');
+
+async function loadModeration() {
+  if (!select.value || !moderationSettingsForm) return;
+  try {
+    const data = await api(`/api/guilds/${select.value}/moderation`);
+    setOptions(moderationSettingsForm.elements.logChannelId, data.logChannels, 'Do not send logs');
+    moderationSettingsForm.elements.logChannelId.value = data.settings.log_channel_id || '';
+    moderationCases.replaceChildren();
+    if (!data.cases.length) { moderationCases.textContent = 'No moderation cases have been recorded for this server.'; return; }
+    for (const item of data.cases) {
+      const row = document.createElement('div');
+      row.className = 'panel-row';
+      const detail = document.createElement('div');
+      const heading = document.createElement('strong');
+      heading.textContent = `#${item.id} · ${item.action.toUpperCase()} · ${item.reason}`;
+      const meta = document.createElement('small');
+      meta.textContent = `Member ${item.target_id} · Moderator ${item.moderator_id} · ${item.created_at}`;
+      detail.append(heading, meta);
+      row.append(detail);
+      moderationCases.append(row);
+    }
+  } catch (error) {
+    moderationCases.textContent = error.message;
+  }
+}
+
+moderationSettingsForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = moderationSettingsForm.querySelector('.form-status');
+  const button = moderationSettingsForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  status.textContent = 'Saving settings…';
+  try {
+    await api(`/api/guilds/${select.value}/moderation/settings`, {
+      method: 'PUT',
+      body: JSON.stringify({ logChannelId: moderationSettingsForm.elements.logChannelId.value })
+    });
+    status.textContent = 'Moderation settings saved.';
+    await loadModeration();
+  } catch (error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+
+async function loadTickets() {
+  if (!select.value || !ticketPanelForm) return;
+  try {
+    const data = await api(`/api/guilds/${select.value}/tickets`);
+    setOptions(ticketPanelForm.elements.channelId, data.channels, 'Choose a panel channel…');
+    setOptions(ticketPanelForm.elements.transcriptChannelId, data.channels, 'Do not save transcripts');
+    setOptions(ticketPanelForm.elements.categoryId, data.categories, 'No category');
+    setOptions(ticketPanelForm.elements.supportRoleIds, data.supportRoles, '', true);
+    ticketPermissionNote.textContent = data.canManageChannels
+      ? 'Bot permissions look good: private ticket channels can be created.'
+      : 'The bot needs Manage Channels permission in this server before members can open tickets.';
+    if (data.settings) {
+      ticketPanelForm.elements.channelId.value = data.settings.panel_channel_id;
+      ticketPanelForm.elements.categoryId.value = data.settings.category_id || '';
+      ticketPanelForm.elements.transcriptChannelId.value = data.settings.transcript_channel_id || '';
+      ticketPanelForm.elements.title.value = data.settings.title;
+      ticketPanelForm.elements.description.value = data.settings.description;
+      const selected = new Set(data.settings.support_roles || []);
+      for (const option of ticketPanelForm.elements.supportRoleIds.options) option.selected = selected.has(option.value);
+      ticketPanelState.textContent = `Panel published in channel ${data.settings.panel_channel_id}.`;
+    } else {
+      ticketPanelState.textContent = 'No ticket panel configured.';
+    }
+    ticketList.replaceChildren();
+    if (!data.tickets.length) { ticketList.textContent = 'No tickets have been opened in this server yet.'; return; }
+    for (const ticket of data.tickets) {
+      const row = document.createElement('div');
+      row.className = 'panel-row';
+      const detail = document.createElement('div');
+      const link = document.createElement('a');
+      link.href = `https://discord.com/channels/${select.value}/${ticket.channel_id}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = `#${ticket.channel_id}`;
+      const meta = document.createElement('small');
+      meta.textContent = `${ticket.status.toUpperCase()} · Owner ${ticket.user_id} · Opened ${ticket.created_at}${ticket.claimed_by ? ` · Claimed by ${ticket.claimed_by}` : ''}`;
+      detail.append(link, meta);
+      row.append(detail);
+      ticketList.append(row);
+    }
+  } catch (error) {
+    ticketList.textContent = error.message;
+  }
+}
+
+ticketPanelForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = ticketPanelForm.querySelector('.form-status');
+  const button = ticketPanelForm.querySelector('button[type="submit"]');
+  const values = new FormData(ticketPanelForm);
+  const supportRoleIds = [...ticketPanelForm.elements.supportRoleIds.selectedOptions].map(option => option.value);
+  button.disabled = true;
+  status.textContent = 'Publishing ticket panel…';
+  try {
+    await api(`/api/guilds/${select.value}/tickets/panel`, {
+      method: 'POST',
+      body: JSON.stringify({
+        channelId: values.get('channelId'),
+        categoryId: values.get('categoryId'),
+        transcriptChannelId: values.get('transcriptChannelId'),
+        supportRoleIds,
+        title: values.get('title'),
+        description: values.get('description')
+      })
+    });
+    status.textContent = 'Ticket panel published and configuration saved.';
+    await loadTickets();
+  } catch (error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+
+const loadWithModerationAndTickets = load;
+load = async function () {
+  await loadWithModerationAndTickets();
+  await loadModeration();
+  await loadTickets();
+};
+
 }
 
 async function loadDesign() {
