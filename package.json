@@ -4,17 +4,18 @@
   "private": true,
   "description": "A hosted multi-server Discord bot with a public web dashboard.",
   "type": "module",
-  "engines": { "node": ">=22.0.0" },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "commands:deploy": "node scripts/deploy-commands.js",
-    "check": "node --check src/index.js && node --check src/bot/client.js && node --check src/bot/commands/survey.js && node --check src/dashboard/app.js && node --check src/config.js",
+    "check": "node --check src/index.js && node --check src/bot/client.js && node --check src/bot/commands/poll.js && node --check src/bot/commands/survey.js && node --check src/dashboard/app.js && node --check src/dashboard/sqlite-session-store.js && node --check src/database/index.js && node --check public/js/dashboard.js && node --check src/config.js",
     "test": "node --test"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",
-    "connect-sqlite3": "^0.9.16",
     "discord.js": "^14.25.1",
     "dotenv": "^16.6.1",
     "express": "^5.1.0",

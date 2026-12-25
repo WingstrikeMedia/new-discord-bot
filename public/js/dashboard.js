@@ -90,3 +90,140 @@ async function init() {
 }
 
 init();
+
+
+const roleForm = document.querySelector('#role-panel-form');
+const verificationForm = document.querySelector('#verification-form');
+const panels = document.querySelector('#community-panels');
+
+function setOptions(element, items, placeholder, multiple = false) {
+  element.replaceChildren();
+  if (!multiple) {
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = placeholder;
+    element.append(first);
+  }
+  for (const item of items) {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = item.name;
+    element.append(option);
+  }
+}
+
+async function loadCommunity() {
+  if (!select.value || !roleForm || !verificationForm) return;
+  const guildId = select.value;
+  try {
+    const resources = await api(`/api/guilds/${guildId}/community/resources`);
+    const permissionMessage = resources.canManageRoles ? '' : 'The bot needs Manage Roles permission before these panels can assign roles.';
+    roleForm.querySelector('.form-status').textContent = permissionMessage;
+    verificationForm.querySelector('.form-status').textContent = permissionMessage;
+    for (const form of [roleForm, verificationForm]) setOptions(form.elements.channelId, resources.channels, 'Choose a channel…');
+    setOptions(roleForm.elements.roleIds, resources.roles, '', true);
+    setOptions(verificationForm.elements.verifiedRoleId, resources.roles, 'Choose a role…');
+    setOptions(verificationForm.elements.unverifiedRoleId, resources.roles, 'Do not remove a role');
+    const data = await api(`/api/guilds/${guildId}/community`);
+    panels.replaceChildren();
+    const entries = [
+      ...data.rolePanels.map(panel => ({ kind: 'Role selector', title: panel.title, channel: panel.channel_id, id: panel.id, panel })),
+      ...data.verificationPanels.map(panel => ({ kind: 'Rules & verification', title: panel.title, channel: panel.channel_id, id: panel.id, panel }))
+    ];
+    if (!entries.length) { panels.textContent = 'No panels published for this server yet.'; return; }
+    for (const entry of entries) {
+      const row = document.createElement('div');
+      row.className = 'panel-row';
+      const label = document.createElement('span');
+      label.textContent = `${entry.kind}: ${entry.title}`;
+      const meta = document.createElement('small');
+      meta.textContent = `Channel ${entry.channel} · ID ${entry.id.slice(0,8)}`;
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'button subtle';
+      edit.textContent = 'Edit';
+      edit.addEventListener('click', () => {
+        if (entry.kind === 'Role selector') {
+          roleForm.dataset.editId = entry.id;
+          roleForm.elements.title.value = entry.panel.title;
+          roleForm.elements.channelId.value = entry.panel.channel_id;
+          roleForm.elements.description.value = entry.panel.description || '';
+          const allowed = new Set(entry.panel.roles || []);
+          for (const option of roleForm.elements.roleIds.options) option.selected = allowed.has(option.value);
+          roleForm.querySelector('button[type="submit"]').textContent = 'Save role selector';
+          roleForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          verificationForm.dataset.editId = entry.id;
+          verificationForm.elements.title.value = entry.panel.title;
+          verificationForm.elements.channelId.value = entry.panel.channel_id;
+          verificationForm.elements.rulesText.value = entry.panel.rules_text;
+          verificationForm.elements.verifiedRoleId.value = entry.panel.verified_role_id;
+          verificationForm.elements.unverifiedRoleId.value = entry.panel.unverified_role_id || '';
+          verificationForm.querySelector('button[type="submit"]').textContent = 'Save rules panel';
+          verificationForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'button subtle';
+      remove.textContent = 'Delete';
+      remove.addEventListener('click', async () => {
+        if (!confirm(`Delete this ${entry.kind.toLowerCase()} panel?`)) return;
+        try {
+          const endpoint = entry.kind === 'Role selector' ? 'role-panels' : 'verification-panels';
+          await api(`/api/guilds/${select.value}/community/${endpoint}/${entry.id}`, { method: 'DELETE' });
+          await loadCommunity();
+        } catch (error) { alert(error.message); }
+      });
+      row.append(label, meta, edit, remove);
+      panels.append(row);
+    }
+  } catch (error) {
+    panels.textContent = error.message;
+  }
+}
+
+async function submitCommunityForm(form, endpoint, payload) {
+  const status = form.querySelector('.form-status');
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  status.textContent = 'Publishing…';
+  try {
+    const editId = form.dataset.editId;
+    const url = `/api/guilds/${select.value}/community/${endpoint}${editId ? `/${editId}` : ''}`;
+    await api(url, { method: editId ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+    status.textContent = editId ? 'Changes saved.' : 'Published successfully.';
+    delete form.dataset.editId;
+    form.reset();
+    button.textContent = endpoint === 'role-panels' ? 'Publish role selector' : 'Publish rules panel';
+    await loadCommunity();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally { button.disabled = false; }
+}
+
+roleForm?.addEventListener('submit', event => {
+  event.preventDefault();
+  const values = new FormData(roleForm);
+  const roleIds = [...roleForm.elements.roleIds.selectedOptions].map(option => option.value);
+  submitCommunityForm(roleForm, 'role-panels', {
+    title: values.get('title'), channelId: values.get('channelId'),
+    description: values.get('description'), roleIds
+  });
+});
+
+verificationForm?.addEventListener('submit', event => {
+  event.preventDefault();
+  const values = new FormData(verificationForm);
+  submitCommunityForm(verificationForm, 'verification-panels', {
+    title: values.get('title'), channelId: values.get('channelId'),
+    rulesText: values.get('rulesText'), verifiedRoleId: values.get('verifiedRoleId'),
+    unverifiedRoleId: values.get('unverifiedRoleId')
+  });
+});
+
+const originalLoad = load;
+load = async function () {
+  await originalLoad();
+  await loadCommunity();
+};
