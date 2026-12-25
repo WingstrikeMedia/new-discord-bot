@@ -169,7 +169,9 @@ app.get('/api/guilds/:guildId/community/resources', requireLogin, requireManaged
     const guild = await client.guilds.fetch(req.params.guildId);
     const [roles, channels] = await Promise.all([guild.roles.fetch(), guild.channels.fetch()]);
     const botMember = await guild.members.fetchMe();
+    const canManageRoles = botMember.permissions.has(PermissionsBitField.Flags.ManageRoles);
     res.json({
+      canManageRoles,
       roles: roles.filter(role => role.id !== guild.id && !role.managed && !role.permissions.has(PermissionsBitField.Flags.Administrator) && role.position < botMember.roles.highest.position).map(role => ({ id: role.id, name: role.name, color: role.hexColor })),
       channels: channels.filter(channel => channel && channel.isTextBased() && channel.guildId === guild.id && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }))
     });
@@ -192,6 +194,7 @@ app.post('/api/guilds/:guildId/community/role-panels', requireLogin, requireMana
     const guild = await client.guilds.fetch(req.params.guildId);
     const channel = await guild.channels.fetch(channelId);
     const botMember = await guild.members.fetchMe();
+    if (!botMember.permissions.has(PermissionsBitField.Flags.ManageRoles)) return res.status(403).json({ error: 'The bot needs the Manage Roles permission to publish role selectors.' });
     if (!channel?.isTextBased() || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)) return res.status(400).json({ error: 'The bot cannot send messages in that channel.' });
     const roles = await guild.roles.fetch();
     const selected = roleIds.map(id => roles.get(id));
@@ -215,6 +218,7 @@ app.post('/api/guilds/:guildId/community/verification-panels', requireLogin, req
     const guild = await client.guilds.fetch(req.params.guildId);
     const channel = await guild.channels.fetch(channelId);
     const botMember = await guild.members.fetchMe();
+    if (!botMember.permissions.has(PermissionsBitField.Flags.ManageRoles)) return res.status(403).json({ error: 'The bot needs the Manage Roles permission to publish verification panels.' });
     const roles = await guild.roles.fetch();
     const verified = roles.get(verifiedRoleId);
     const unverified = unverifiedRoleId ? roles.get(unverifiedRoleId) : null;
