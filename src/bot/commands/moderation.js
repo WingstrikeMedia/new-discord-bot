@@ -89,8 +89,10 @@ export async function execute(interaction) {
   if (user.id === interaction.user.id || user.id === interaction.client.user.id || user.id === interaction.guild.ownerId) return interaction.reply({ content: 'You cannot moderate yourself, the bot, or the server owner.', ephemeral: true });
   const member = await interaction.guild.members.fetch(user.id).catch(() => null);
   if (!member) return interaction.reply({ content: 'That user is not currently a member of this server.', ephemeral: true });
-  if (member.roles.highest.position >= interaction.member.roles.highest.position && interaction.guild.ownerId !== interaction.user.id) return interaction.reply({ content: 'Your highest role must be above the target member’s highest role.', ephemeral: true });
-  const botMember = await interaction.guild.members.fetchMe();
+  const [botMember, moderatorMember] = await Promise.all([interaction.guild.members.fetchMe(), interaction.guild.members.fetch(interaction.user.id)]);
+  const botPermission = action === 'timeout' ? F.ModerateMembers : action === 'kick' ? F.KickMembers : action === 'ban' ? F.BanMembers : null;
+  if (botPermission && !botMember.permissions.has(botPermission)) return interaction.reply({ content: 'The bot is missing the Discord permission required for this action.', ephemeral: true });
+  if (member.roles.highest.position >= moderatorMember.roles.highest.position && interaction.guild.ownerId !== interaction.user.id) return interaction.reply({ content: 'Your highest role must be above the target member’s highest role.', ephemeral: true });
   if (member.roles.highest.position >= botMember.roles.highest.position) return interaction.reply({ content: 'The bot’s highest role must be above the target member’s highest role.', ephemeral: true });
   let duration = null;
   if (action === 'timeout') {
