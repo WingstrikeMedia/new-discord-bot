@@ -1,1 +1,1 @@
-import * as poll from './poll.js';import * as survey from './survey.js';export const commands=[poll,survey];export const commandMap=new Map(commands.map(c=>[c.data.name,c]));
+import * as poll from './poll.js';import * as survey from './survey.js';import * as moderation from './moderation.js';export const commands=[poll,survey,moderation];export const commandMap=new Map(commands.map(c=>[c.data.name,c]));
