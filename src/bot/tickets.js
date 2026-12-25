@@ -19,7 +19,7 @@ async function createTicket(interaction) {
   const guild = interaction.guild;
   const roles = await guild.roles.fetch();
   const supportRoles = JSON.parse(settings.support_roles_json).filter(id => roles.has(id));
-  const staffRoles = roles.filter(role => role.permissions.has(F.ManageChannels) || role.permissions.has(F.ManageGuild)).map(role => role.id);
+  const staffRoles = roles.filter(role => role.id !== guild.id && (role.permissions.has(F.ManageChannels) || role.permissions.has(F.ManageGuild))).map(role => role.id);
   const accessRoles = [...new Set([...supportRoles, ...staffRoles])];
   const overwrites = [
     { id: guild.id, deny: [F.ViewChannel] },
