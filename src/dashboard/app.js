@@ -433,7 +433,7 @@ app.post('/api/guilds/:guildId/news/webhook', requireLogin, requireManagedGuild,
     if (![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) || typeof channel.createWebhook !== 'function') {
       return res.status(400).json({ error: 'Choose a regular text or announcement channel, not a thread or forum.' });
     }
-    const created = await channel.createWebhook({ name: name.trim().slice(0,80), reason: 'Configured through the Community Bot news publisher' });
+    const created = await channel.createWebhook({ name: name.trim().slice(0,80), reason: 'Configured through the OrbitBot news publisher' });
     const encrypted = encryptWebhookToken(created.token, config.sessionSecret);
     const previous = db.prepare('SELECT * FROM news_webhooks WHERE guild_id=?').get(guild.id);
     db.prepare(`INSERT INTO news_webhooks(guild_id,channel_id,webhook_id,token_ciphertext,token_iv,token_tag,name)
