@@ -90,3 +90,96 @@ async function init() {
 }
 
 init();
+
+
+const roleForm = document.querySelector('#role-panel-form');
+const verificationForm = document.querySelector('#verification-form');
+const panels = document.querySelector('#community-panels');
+
+function setOptions(element, items, placeholder, multiple = false) {
+  element.replaceChildren();
+  if (!multiple) {
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = placeholder;
+    element.append(first);
+  }
+  for (const item of items) {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = item.name;
+    element.append(option);
+  }
+}
+
+async function loadCommunity() {
+  if (!select.value || !roleForm || !verificationForm) return;
+  const guildId = select.value;
+  try {
+    const resources = await api(`/api/guilds/${guildId}/community/resources`);
+    for (const form of [roleForm, verificationForm]) setOptions(form.elements.channelId, resources.channels, 'Choose a channel…');
+    setOptions(roleForm.elements.roleIds, resources.roles, '', true);
+    setOptions(verificationForm.elements.verifiedRoleId, resources.roles, 'Choose a role…');
+    setOptions(verificationForm.elements.unverifiedRoleId, resources.roles, 'Do not remove a role');
+    const data = await api(`/api/guilds/${guildId}/community`);
+    panels.replaceChildren();
+    const entries = [
+      ...data.rolePanels.map(panel => ({ kind: 'Role selector', title: panel.title, channel: panel.channel_id, id: panel.id })),
+      ...data.verificationPanels.map(panel => ({ kind: 'Rules & verification', title: panel.title, channel: panel.channel_id, id: panel.id }))
+    ];
+    if (!entries.length) { panels.textContent = 'No panels published for this server yet.'; return; }
+    for (const entry of entries) {
+      const row = document.createElement('div');
+      row.className = 'panel-row';
+      const label = document.createElement('span');
+      label.textContent = `${entry.kind}: ${entry.title}`;
+      const meta = document.createElement('small');
+      meta.textContent = `Channel ${entry.channel} · ID ${entry.id.slice(0,8)}`;
+      row.append(label, meta);
+      panels.append(row);
+    }
+  } catch (error) {
+    panels.textContent = error.message;
+  }
+}
+
+async function submitCommunityForm(form, endpoint, payload) {
+  const status = form.querySelector('.form-status');
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  status.textContent = 'Publishing…';
+  try {
+    await api(`/api/guilds/${select.value}/community/${endpoint}`, { method: 'POST', body: JSON.stringify(payload) });
+    status.textContent = 'Published successfully.';
+    form.reset();
+    await loadCommunity();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally { button.disabled = false; }
+}
+
+roleForm?.addEventListener('submit', event => {
+  event.preventDefault();
+  const values = new FormData(roleForm);
+  const roleIds = [...roleForm.elements.roleIds.selectedOptions].map(option => option.value);
+  submitCommunityForm(roleForm, 'role-panels', {
+    title: values.get('title'), channelId: values.get('channelId'),
+    description: values.get('description'), roleIds
+  });
+});
+
+verificationForm?.addEventListener('submit', event => {
+  event.preventDefault();
+  const values = new FormData(verificationForm);
+  submitCommunityForm(verificationForm, 'verification-panels', {
+    title: values.get('title'), channelId: values.get('channelId'),
+    rulesText: values.get('rulesText'), verifiedRoleId: values.get('verifiedRoleId'),
+    unverifiedRoleId: values.get('unverifiedRoleId')
+  });
+});
+
+const originalLoad = load;
+load = async function () {
+  await originalLoad();
+  await loadCommunity();
+};
