@@ -16,6 +16,7 @@
       <div class="side-label">MANAGEMENT</div>
       <a class="nav-link" href="#modules">Modules</a>
       <a class="nav-link" href="#community">Community management</a>
+      <a class="nav-link" href="#news">News publisher</a>
       <a class="nav-link" href="#surveys">Polls & Surveys</a>
       <div class="sidebar-bottom"><span class="status-dot"></span> Hosted bot platform</div>
     </aside>
@@ -59,6 +60,32 @@
         </div>
         <div class="community-card community-list"><h3>Published panels</h3><div id="community-panels" class="muted">Choose a server to load its panels.</div></div>
         <p class="muted community-note">Channel visibility is controlled by Discord channel permissions. To gate channels, deny View Channel to @everyone and allow it for your verified role. The bot assigns roles but does not change channel permissions.</p>
+      </section>
+
+      <section class="section" id="news">
+        <div class="section-heading"><div><p class="eyebrow">ANNOUNCEMENTS</p><h2>News publisher</h2><p class="muted">Publish platform announcements to this server through a dedicated Discord webhook.</p></div><span class="tag">Webhook delivery</span></div>
+        <div class="community-grid">
+          <form class="community-card" id="news-webhook-form">
+            <h3>Webhook connection</h3>
+            <p class="muted">Create a platform-managed webhook in the channel where news should appear. The webhook token is encrypted before it is stored.</p>
+            <label>Discord channel<select name="channelId" required><option value="">Loading channels…</option></select></label>
+            <label>Webhook display name<input name="name" maxlength="80" required value="Platform News"></label>
+            <button class="button primary" type="submit">Create / replace webhook</button>
+            <p class="form-status" aria-live="polite"></p>
+            <p class="muted" id="news-webhook-state">No webhook connected.</p>
+            <button class="button subtle" id="disconnect-news-webhook" type="button" hidden>Disconnect webhook</button>
+          </form>
+          <form class="community-card" id="news-publish-form">
+            <h3>Publish an announcement</h3>
+            <p class="muted">Your post is sent as a Discord embed. Mentions are disabled to prevent accidental mass pings.</p>
+            <label>News title<input name="title" maxlength="256" required placeholder="Platform update"></label>
+            <label>Announcement<textarea name="body" rows="6" maxlength="4000" required placeholder="Write your announcement…"></textarea></label>
+            <label>Link (optional)<input name="link" type="url" placeholder="https://example.com/news"></label>
+            <button class="button primary" type="submit" disabled>Publish news</button>
+            <p class="form-status" aria-live="polite"></p>
+          </form>
+        </div>
+        <div class="community-card community-list"><h3>Recent announcements</h3><div id="news-history" class="muted">Choose a server to load its news history.</div></div>
       </section>
       <section class="section survey-highlight" id="surveys">
         <div><p class="eyebrow">COMMUNITY FEEDBACK</p><h2>Polls & Surveys</h2><p class="muted">Enable these modules here, then create and manage polls or surveys using the bot's Discord commands. More dashboard controls are planned.</p></div>
