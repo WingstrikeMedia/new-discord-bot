@@ -95,6 +95,11 @@ init();
 const roleForm = document.querySelector('#role-panel-form');
 const verificationForm = document.querySelector('#verification-form');
 const panels = document.querySelector('#community-panels');
+const newsWebhookForm = document.querySelector('#news-webhook-form');
+const newsPublishForm = document.querySelector('#news-publish-form');
+const newsHistory = document.querySelector('#news-history');
+const newsWebhookState = document.querySelector('#news-webhook-state');
+const disconnectNewsWebhook = document.querySelector('#disconnect-news-webhook');
 
 function setOptions(element, items, placeholder, multiple = false) {
   element.replaceChildren();
@@ -118,6 +123,10 @@ async function loadCommunity() {
   try {
     const resources = await api(`/api/guilds/${guildId}/community/resources`);
     const permissionMessage = resources.canManageRoles ? '' : 'The bot needs Manage Roles permission before these panels can assign roles.';
+    if (newsWebhookForm) {
+      setOptions(newsWebhookForm.elements.channelId, resources.channels, 'Choose a news channel…');
+      newsWebhookForm.querySelector('.form-status').textContent = resources.canManageWebhooks ? '' : 'The bot needs Manage Webhooks permission to create a webhook.';
+    }
     roleForm.querySelector('.form-status').textContent = permissionMessage;
     verificationForm.querySelector('.form-status').textContent = permissionMessage;
     for (const form of [roleForm, verificationForm]) setOptions(form.elements.channelId, resources.channels, 'Choose a channel…');
@@ -222,8 +231,95 @@ verificationForm?.addEventListener('submit', event => {
   });
 });
 
+
+async function loadNews() {
+  if (!select.value || !newsWebhookForm || !newsPublishForm) return;
+  try {
+    const data = await api(`/api/guilds/${select.value}/news`);
+    const webhook = data.webhook;
+    newsWebhookState.textContent = webhook
+      ? `Connected: ${webhook.name} · Channel ID ${webhook.channel_id}`
+      : 'No webhook connected. Create one before publishing news.';
+    disconnectNewsWebhook.hidden = !webhook;
+    newsPublishForm.querySelector('button[type="submit"]').disabled = !webhook;
+    if (webhook) newsWebhookForm.elements.channelId.value = webhook.channel_id;
+    newsHistory.replaceChildren();
+    if (!data.posts.length) {
+      newsHistory.textContent = 'No announcements have been published for this server yet.';
+    } else {
+      for (const post of data.posts) {
+        const row = document.createElement('div');
+        row.className = 'panel-row';
+        const details = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = post.title;
+        const body = document.createElement('p');
+        body.className = 'news-post-body';
+        body.textContent = post.body;
+        const meta = document.createElement('small');
+        meta.textContent = `Published ${post.created_at} · Channel ${post.channel_id}`;
+        details.append(title, body, meta);
+        row.append(details);
+        newsHistory.append(row);
+      }
+    }
+  } catch (error) {
+    newsHistory.textContent = error.message;
+  }
+}
+
+newsWebhookForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = newsWebhookForm.querySelector('.form-status');
+  const button = newsWebhookForm.querySelector('button[type="submit"]');
+  const values = new FormData(newsWebhookForm);
+  button.disabled = true;
+  status.textContent = 'Creating webhook…';
+  try {
+    await api(`/api/guilds/${select.value}/news/webhook`, {
+      method:'POST',
+      body:JSON.stringify({ channelId:values.get('channelId'), name:values.get('name') })
+    });
+    status.textContent = 'News webhook connected.';
+    await loadNews();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+
+newsPublishForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = newsPublishForm.querySelector('.form-status');
+  const button = newsPublishForm.querySelector('button[type="submit"]');
+  const values = new FormData(newsPublishForm);
+  button.disabled = true;
+  status.textContent = 'Publishing…';
+  try {
+    await api(`/api/guilds/${select.value}/news/publish`, {
+      method:'POST',
+      body:JSON.stringify({ title:values.get('title'), body:values.get('body'), link:values.get('link') })
+    });
+    status.textContent = 'Announcement published to Discord.';
+    newsPublishForm.reset();
+    await loadNews();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = !newsWebhookState.textContent.startsWith('Connected:');
+  }
+});
+
+disconnectNewsWebhook?.addEventListener('click', async () => {
+  if (!confirm('Disconnect and delete the platform news webhook for this server?')) return;
+  try {
+    await api(`/api/guilds/${select.value}/news/webhook`, { method:'DELETE' });
+    await loadNews();
+  } catch (error) { alert(error.message); }
+});
+
 const originalLoad = load;
 load = async function () {
   await originalLoad();
   await loadCommunity();
+  await loadNews();
 };
