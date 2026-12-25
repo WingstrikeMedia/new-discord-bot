@@ -109,4 +109,29 @@ CREATE TABLE IF NOT EXISTS news_posts (
   published_by TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_news_posts_guild ON news_posts(guild_id,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS moderation_settings (
+  guild_id TEXT PRIMARY KEY, log_channel_id TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS moderation_cases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, target_id TEXT NOT NULL,
+  moderator_id TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL,
+  duration_ms INTEGER, expires_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_moderation_cases_guild_target ON moderation_cases(guild_id,target_id,action,id DESC);
+CREATE INDEX IF NOT EXISTS idx_moderation_cases_guild ON moderation_cases(guild_id,id DESC);
+
+CREATE TABLE IF NOT EXISTS ticket_settings (
+  guild_id TEXT PRIMARY KEY, panel_channel_id TEXT NOT NULL, panel_message_id TEXT,
+  category_id TEXT, support_roles_json TEXT NOT NULL DEFAULT '[]',
+  transcript_channel_id TEXT, title TEXT NOT NULL, description TEXT NOT NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS tickets (
+  id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL UNIQUE,
+  user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+  claimed_by TEXT, closed_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_guild_status ON tickets(guild_id,status,created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_one_open_per_user ON tickets(guild_id,user_id) WHERE status='open';
 `);
