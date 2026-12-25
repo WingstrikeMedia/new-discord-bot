@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS role_panels (
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_role_panels_guild ON role_panels(guild_id);
+CREATE TABLE IF NOT EXISTS role_panel_assignments (user_id TEXT NOT NULL, role_id TEXT NOT NULL, bot_added INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,role_id));
 CREATE TABLE IF NOT EXISTS role_panel_selections (
   panel_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
