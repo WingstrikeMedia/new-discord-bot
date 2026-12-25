@@ -34,9 +34,11 @@ SQLite files are created automatically in `data/`. No database server or manual 
 - Discord OAuth2 login with server permission checks.
 - Multi-server dashboard with server-specific module settings.
 - Interactive polls and multi-question text surveys via Discord slash commands.
+- Moderation commands for warnings, timeouts, kicks, bans and warning history, with configurable case logging.
+- Private support tickets with configurable panels, staff roles, claiming, closing, reopening and optional transcripts.
 - SQLite persistence and health endpoint.
 
-Planned, not implemented: moderation, welcome/goodbye, auto roles, tickets, server event logging, utility commands and fun commands. The dashboard labels these as coming soon.
+Planned, not implemented: welcome/goodbye, auto roles, server event logging, utility commands and fun commands. The dashboard labels these as coming soon.
 
 ## Production
 
