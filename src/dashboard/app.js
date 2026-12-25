@@ -561,8 +561,8 @@ app.get('/api/guilds/:guildId/tickets', requireLogin, requireManagedGuild, async
 app.post('/api/guilds/:guildId/tickets/panel', requireLogin, requireManagedGuild, async (req, res) => {
   const { channelId, categoryId = '', transcriptChannelId = '', supportRoleIds = [], title, description } = req.body || {};
   if (typeof channelId !== 'string' || typeof title !== 'string' || !title.trim() || title.length > 256 ||
-      typeof description !== 'string' || description.length > 3500 || !Array.isArray(supportRoleIds) ||
-      supportRoleIds.length > 20 || new Set(supportRoleIds).size !== supportRoleIds.length) {
+      typeof description !== 'string' || !description.trim() || description.length > 3500 || !Array.isArray(supportRoleIds) ||
+      supportRoleIds.length > 20 || supportRoleIds.some(id => typeof id !== 'string') || new Set(supportRoleIds).size !== supportRoleIds.length) {
     return res.status(400).json({ error: 'Choose a panel channel, title, description and up to 20 unique support roles.' });
   }
   try {
