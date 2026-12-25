@@ -93,6 +93,11 @@ CREATE TABLE IF NOT EXISTS verification_acceptances (
   accepted_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(panel_id,user_id),
   FOREIGN KEY(panel_id) REFERENCES verification_panels(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS message_designs (
+  guild_id TEXT NOT NULL, design_kind TEXT NOT NULL,
+  design_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(guild_id,design_kind)
+);
 CREATE TABLE IF NOT EXISTS news_webhooks (
   guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, webhook_id TEXT NOT NULL,
   token_ciphertext TEXT NOT NULL, token_iv TEXT NOT NULL, token_tag TEXT NOT NULL,
