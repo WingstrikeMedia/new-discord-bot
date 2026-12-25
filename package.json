@@ -4,7 +4,9 @@
   "private": true,
   "description": "A hosted multi-server Discord bot with a public web dashboard.",
   "type": "module",
-  "engines": { "node": ">=22.0.0" },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
@@ -14,7 +16,6 @@
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",
-    "connect-sqlite3": "^0.9.16",
     "discord.js": "^14.25.1",
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
