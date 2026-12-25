@@ -1,3 +1,24 @@
+const pageTitles = {
+  overview: 'Overview',
+  modules: 'Feature modules',
+  community: 'Roles & verification',
+  news: 'News publisher',
+  design: 'Design studio',
+  surveys: 'Polls & surveys'
+};
+const currentPage = location.pathname.split('/').filter(Boolean)[1] || 'overview';
+document.querySelectorAll('[data-page-section]').forEach(section => {
+  section.hidden = section.dataset.pageSection !== currentPage;
+});
+document.querySelectorAll('.nav-link[data-page]').forEach(link => {
+  const active = link.dataset.page === currentPage;
+  link.classList.toggle('active', active);
+  if (active) link.setAttribute('aria-current', 'page');
+  else link.removeAttribute('aria-current');
+});
+const pageTitle = document.querySelector('#page-title');
+if (pageTitle) pageTitle.textContent = pageTitles[currentPage] || 'Overview';
+
 const select = document.querySelector('#guild-select');
 const grid = document.querySelector('#module-grid');
 const user = document.querySelector('#username');
@@ -12,6 +33,7 @@ async function api(url, options = {}) {
 }
 
 function render(items) {
+  if (!grid || !count) return;
   count.textContent = `${items.filter((module) => module.enabled).length} enabled · ${items.length} total`;
   grid.replaceChildren();
   for (const module of items) {
@@ -51,7 +73,7 @@ function render(items) {
 }
 
 async function load() {
-  if (!select.value) return;
+  if (!select?.value || !grid) return;
   grid.textContent = 'Loading modules…';
   try {
     render((await api(`/api/guilds/${select.value}/modules`)).modules);
@@ -77,15 +99,15 @@ async function init() {
       option.textContent = 'No managed servers';
       select.append(option);
       empty.hidden = false;
-      grid.textContent = 'Invite the bot to a server you manage to begin configuring it.';
-      count.textContent = 'No servers';
+      if (grid) grid.textContent = 'Invite the bot to a server you manage to begin configuring it.';
+      if (count) count.textContent = 'No servers';
       return;
     }
     empty.hidden = true;
     select.addEventListener('change', load);
     await load();
   } catch (error) {
-    grid.textContent = error.message;
+    if (grid) grid.textContent = error.message;
   }
 }
 
