@@ -10,20 +10,20 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand" href="/"><span class="brand-mark small">C</span><span>Community Bot</span></a>
+      <a class="brand" href="/dashboard"><span class="brand-mark small">W</span><span>Wingstrike <small>COMMUNITY PLATFORM</small></span></a>
       <div class="side-label">WORKSPACE</div>
-      <a class="nav-link active" href="/dashboard">Overview</a>
-      <div class="side-label">MANAGEMENT</div>
-      <a class="nav-link" href="#modules">Modules</a>
-      <a class="nav-link" href="#community">Community management</a>
-      <a class="nav-link" href="#news">News publisher</a>
-      <a class="nav-link" href="#design-studio">Design studio</a>
-      <a class="nav-link" href="#surveys">Polls & Surveys</a>
-      <div class="sidebar-bottom"><span class="status-dot"></span> Hosted bot platform</div>
+      <a class="nav-link" data-page="overview" href="/dashboard"><span class="nav-icon">⌂</span><span>Overview</span></a>
+      <div class="side-label">BOT MANAGEMENT</div>
+      <a class="nav-link" data-page="modules" href="/dashboard/modules"><span class="nav-icon">▦</span><span>Feature modules</span></a>
+      <a class="nav-link" data-page="community" href="/dashboard/community"><span class="nav-icon">♙</span><span>Roles & verification</span></a>
+      <a class="nav-link" data-page="news" href="/dashboard/news"><span class="nav-icon">▤</span><span>News publisher</span></a>
+      <a class="nav-link" data-page="design" href="/dashboard/design"><span class="nav-icon">✦</span><span>Design studio</span></a>
+      <a class="nav-link" data-page="surveys" href="/dashboard/surveys"><span class="nav-icon">☷</span><span>Polls & surveys</span></a>
+      <div class="sidebar-bottom"><span class="status-dot"></span><span>Bot platform online</span><small>Manage each server independently</small></div>
     </aside>
     <main class="main-content">
       <header class="topbar">
-        <div><p class="eyebrow">SERVER MANAGEMENT</p><h1>Your dashboard</h1></div>
+        <div><p class="eyebrow">SERVER MANAGEMENT</p><h1 id="page-title">Overview</h1></div>
         <div class="user-area"><span id="username">Loading account…</span><form action="/logout" method="post"><button class="button subtle">Log out</button></form></div>
       </header>
       <section class="welcome-panel">
@@ -31,12 +31,12 @@
         <label class="server-select-label">SERVER<select id="guild-select"><option value="">Loading servers…</option></select></label>
       </section>
       <div class="server-empty" id="server-empty" hidden><h3>No managed servers yet</h3><p class="muted">Invite the bot to a server you manage. It will appear here after Discord authorization.</p><a class="button primary" href="/invite">Add bot to a server</a></div>
-      <section class="section" id="modules">
+      <section class="section page-section" id="modules" data-page-section="modules">
         <div class="section-heading"><div><p class="eyebrow">CONFIGURATION</p><h2>Feature modules</h2></div><span class="muted" id="module-count">—</span></div>
         <div class="module-grid" id="module-grid"><div class="empty-state">Loading modules…</div></div>
       </section>
 
-      <section class="section" id="community">
+      <section class="section page-section" id="community" data-page-section="community">
         <div class="section-heading"><div><p class="eyebrow">MEMBERS & ACCESS</p><h2>Community management</h2></div><span class="tag">Portal managed</span></div>
         <div class="community-grid">
           <form class="community-card" id="role-panel-form">
@@ -63,7 +63,7 @@
         <p class="muted community-note">Channel visibility is controlled by Discord channel permissions. To gate channels, deny View Channel to @everyone and allow it for your verified role. The bot assigns roles but does not change channel permissions.</p>
       </section>
 
-      <section class="section" id="news">
+      <section class="section page-section" id="news" data-page-section="news">
         <div class="section-heading"><div><p class="eyebrow">ANNOUNCEMENTS</p><h2>News publisher</h2><p class="muted">Publish platform announcements to this server through a dedicated Discord webhook.</p></div><span class="tag">Webhook delivery</span></div>
         <div class="community-grid">
           <form class="community-card" id="news-webhook-form">
@@ -88,7 +88,7 @@
         </div>
         <div class="community-card community-list"><h3>Recent announcements</h3><div id="news-history" class="muted">Choose a server to load its news history.</div></div>
       </section>
-      <section class="section" id="design-studio">
+      <section class="section page-section" id="design-studio" data-page-section="design">
         <div class="section-heading"><div><p class="eyebrow">MESSAGE APPEARANCE</p><h2>Design studio</h2><p class="muted">Customize the embeds, webhook identity and controls used by this server.</p></div><span class="tag">Per-server design</span></div>
         <div class="community-grid">
           <form class="community-card" id="design-form">
@@ -127,11 +127,11 @@
         </div>
       </section>
 
-      <section class="section survey-highlight" id="surveys">
+      <section class="section survey-highlight page-section" id="surveys" data-page-section="surveys">
         <div><p class="eyebrow">COMMUNITY FEEDBACK</p><h2>Polls & Surveys</h2><p class="muted">Enable these modules here, then create and manage polls or surveys using the bot's Discord commands. More dashboard controls are planned.</p></div>
         <span class="tag">Available</span>
       </section>
-      <footer>Central dashboard · Server settings are isolated by Discord server</footer>
+      <footer>Wingstrike Community Platform · Server settings are isolated by Discord server</footer>
     </main>
   </div>
 </body>
