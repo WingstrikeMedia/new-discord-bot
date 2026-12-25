@@ -163,7 +163,19 @@ async function loadCommunity() {
           verificationForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       });
-      row.append(label, meta, edit);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'button subtle';
+      remove.textContent = 'Delete';
+      remove.addEventListener('click', async () => {
+        if (!confirm(`Delete this ${entry.kind.toLowerCase()} panel?`)) return;
+        try {
+          const endpoint = entry.kind === 'Role selector' ? 'role-panels' : 'verification-panels';
+          await api(`/api/guilds/${select.value}/community/${endpoint}/${entry.id}`, { method: 'DELETE' });
+          await loadCommunity();
+        } catch (error) { alert(error.message); }
+      });
+      row.append(label, meta, edit, remove);
       panels.append(row);
     }
   } catch (error) {
