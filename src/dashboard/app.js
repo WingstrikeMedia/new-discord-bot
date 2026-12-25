@@ -236,6 +236,85 @@ app.post('/api/guilds/:guildId/community/verification-panels', requireLogin, req
   }
 });
 
+
+app.patch('/api/guilds/:guildId/community/role-panels/:panelId', requireLogin, requireManagedGuild, async (req, res) => {
+  const panel = db.prepare('SELECT * FROM role_panels WHERE id=? AND guild_id=?').get(req.params.panelId, req.params.guildId);
+  if (!panel) return res.status(404).json({ error: 'Role selector not found.' });
+  const { channelId, title, description = '', roleIds } = req.body || {};
+  if (typeof channelId !== 'string' || typeof title !== 'string' || !title.trim() || !Array.isArray(roleIds) || roleIds.length < 1 || roleIds.length > 25 || new Set(roleIds).size !== roleIds.length) return res.status(400).json({ error: 'Choose a channel, title and between 1 and 25 unique roles.' });
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const channel = await guild.channels.fetch(channelId);
+    const botMember = await guild.members.fetchMe();
+    if (!botMember.permissions.has(PermissionsBitField.Flags.ManageRoles)) return res.status(403).json({ error: 'The bot needs Manage Roles permission.' });
+    if (!channel?.isTextBased() || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)) return res.status(400).json({ error: 'The bot cannot send messages in that channel.' });
+    const roles = await guild.roles.fetch();
+    const selected = roleIds.map(id => roles.get(id));
+    if (selected.some(role => !role || role.id === guild.id || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) return res.status(400).json({ error: 'One or more selected roles cannot safely be assigned by the bot.' });
+    const id = panel.id;
+    const embed = new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription((description || 'Choose the roles you would like to receive.').slice(0,4000));
+    const menu = new StringSelectMenuBuilder().setCustomId(`roles:select:${id}`).setPlaceholder('Choose your roles').setMinValues(0).setMaxValues(selected.length).addOptions(selected.map(role => ({ label: role.name.slice(0,100), value: role.id, description: `Select the ${role.name} role`.slice(0,100) })));
+    const message = await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] });
+    const oldRoles = new Set(JSON.parse(panel.roles_json));
+    const nextRoles = new Set(roleIds);
+    const affected = db.prepare('SELECT user_id,role_id FROM role_panel_selections WHERE panel_id=?').all(id).filter(row => oldRoles.has(row.role_id) && !nextRoles.has(row.role_id));
+    const deleteSelection = db.prepare('DELETE FROM role_panel_selections WHERE panel_id=? AND user_id=? AND role_id=?');
+    for (const row of affected) {
+      deleteSelection.run(id,row.user_id,row.role_id);
+      const stillSelected = db.prepare('SELECT 1 FROM role_panel_selections WHERE user_id=? AND role_id=? LIMIT 1').get(row.user_id,row.role_id);
+      if (stillSelected) continue;
+      const ownership = db.prepare('SELECT bot_added FROM role_panel_assignments WHERE user_id=? AND role_id=?').get(row.user_id,row.role_id);
+      if (ownership?.bot_added) {
+        const member = await guild.members.fetch(row.user_id).catch(() => null);
+        if (member?.roles.cache.has(row.role_id)) await member.roles.remove(row.role_id,'Role removed from an updated selector').catch(error => console.error('Role cleanup failed:',error));
+      }
+      db.prepare('DELETE FROM role_panel_assignments WHERE user_id=? AND role_id=?').run(row.user_id,row.role_id);
+    }
+    const oldChannel = await guild.channels.fetch(panel.channel_id).catch(() => null);
+    if (oldChannel?.isTextBased() && panel.message_id) {
+      const oldMessage = await oldChannel.messages.fetch(panel.message_id).catch(() => null);
+      if (oldMessage) await oldMessage.delete().catch(() => {});
+    }
+    db.prepare('UPDATE role_panels SET channel_id=?,message_id=?,title=?,description=?,roles_json=? WHERE id=?').run(channel.id,message.id,title.trim().slice(0,256),String(description).slice(0,4000),JSON.stringify(roleIds),id);
+    res.json({ success: true, id });
+  } catch (error) {
+    console.error('Role panel update error:',error);
+    res.status(500).json({ error: 'Could not update the role selector.' });
+  }
+});
+
+app.patch('/api/guilds/:guildId/community/verification-panels/:panelId', requireLogin, requireManagedGuild, async (req, res) => {
+  const panel = db.prepare('SELECT * FROM verification_panels WHERE id=? AND guild_id=?').get(req.params.panelId,req.params.guildId);
+  if (!panel) return res.status(404).json({ error: 'Verification panel not found.' });
+  const { channelId,title,rulesText,verifiedRoleId,unverifiedRoleId='' } = req.body || {};
+  if (![channelId,title,rulesText,verifiedRoleId].every(value => typeof value === 'string' && value.trim()) || rulesText.length > 3900) return res.status(400).json({ error: 'Provide a channel, title, rules (up to 3900 characters), and verified role.' });
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const channel = await guild.channels.fetch(channelId);
+    const botMember = await guild.members.fetchMe();
+    if (!botMember.permissions.has(PermissionsBitField.Flags.ManageRoles)) return res.status(403).json({ error: 'The bot needs Manage Roles permission.' });
+    const roles = await guild.roles.fetch();
+    const verified = roles.get(verifiedRoleId);
+    const unverified = unverifiedRoleId ? roles.get(unverifiedRoleId) : null;
+    const valid = role => role && role.id !== guild.id && !role.managed && !role.permissions.has(PermissionsBitField.Flags.Administrator) && role.position < botMember.roles.highest.position;
+    if (!channel?.isTextBased() || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages) || !valid(verified) || (unverifiedRoleId && !valid(unverified))) return res.status(400).json({ error: 'Invalid channel or role, or the bot lacks permission.' });
+    const version = panel.version + 1;
+    const embed = new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(rulesText.trim().slice(0,3900));
+    const button = new ButtonBuilder().setCustomId(`verify:accept:${panel.id}`).setLabel('I Agree').setStyle(ButtonStyle.Success);
+    const message = await channel.send({ embeds:[embed],components:[new ActionRowBuilder().addComponents(button)] });
+    const oldChannel = await guild.channels.fetch(panel.channel_id).catch(() => null);
+    if (oldChannel?.isTextBased() && panel.message_id) {
+      const oldMessage = await oldChannel.messages.fetch(panel.message_id).catch(() => null);
+      if (oldMessage) await oldMessage.delete().catch(() => {});
+    }
+    db.prepare('UPDATE verification_panels SET channel_id=?,message_id=?,title=?,rules_text=?,verified_role_id=?,unverified_role_id=?,version=? WHERE id=?').run(channel.id,message.id,title.trim().slice(0,256),rulesText.trim(),verifiedRoleId,unverifiedRoleId || null,version,panel.id);
+    res.json({ success:true,id:panel.id,version });
+  } catch (error) {
+    console.error('Verification panel update error:',error);
+    res.status(500).json({ error:'Could not update the rules panel.' });
+  }
+});
+
 app.get('/dashboard', requireLogin, (_req, res) => {
   res.sendFile(path.resolve(dirname, '../../public/dashboard.html'));
 });
