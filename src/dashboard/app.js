@@ -511,7 +511,7 @@ app.get('/api/guilds/:guildId/moderation', requireLogin, requireManagedGuild, as
     const settings = db.prepare('SELECT log_channel_id FROM moderation_settings WHERE guild_id=?').get(req.params.guildId) || { log_channel_id: '' };
     const cases = db.prepare('SELECT id,target_id,moderator_id,action,reason,duration_ms,created_at FROM moderation_cases WHERE guild_id=? ORDER BY id DESC LIMIT 30').all(req.params.guildId);
     const activity = db.prepare('SELECT id,actor_id,target_id,action,reason,source,metadata_json,created_at FROM moderation_activity WHERE guild_id=? ORDER BY id DESC LIMIT 100').all(req.params.guildId).map(row => ({ ...row, metadata: row.metadata_json ? JSON.parse(row.metadata_json) : null }));
-    res.json({ logChannels, settings, cases, activity });
+    res.json({ logChannels, settings, cases, activity, canViewAuditLog: botMember.permissions.has(PermissionsBitField.Flags.ViewAuditLog) });
   } catch (error) {
     console.error('Moderation dashboard load error:', error);
     res.status(500).json({ error: 'Could not load moderation settings. Check the bot channel permissions.' });
