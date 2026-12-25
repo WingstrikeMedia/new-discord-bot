@@ -1,4 +1,4 @@
-import { Client, Events, GatewayIntentBits, PermissionsBitField } from 'discord.js';
+import { AuditLogEvent, Client, Events, GatewayIntentBits, PermissionsBitField } from 'discord.js';
 import { config } from '../config.js';
 import { ensureGuild } from '../services/guild-settings.js';
 import { commandMap } from './commands/index.js';
@@ -6,14 +6,45 @@ import { buildPollEmbed, buildPollComponents } from './commands/poll.js';
 import { openSurveyModal, submitSurveyModal } from './commands/survey.js';
 import { db } from '../database/index.js';
 import { handleTicketInteraction } from './tickets.js';
+import { recordModerationActivity } from '../services/moderation-activity.js';
 
-export const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
+export const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration] });
 
 client.once(Events.ClientReady, c => {
   console.log(`Discord bot ready: ${c.user.tag}`);
   for (const guild of c.guilds.cache.values()) ensureGuild(guild);
 });
 client.on(Events.GuildCreate, guild => ensureGuild(guild));
+
+client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
+  try {
+    const actorId = entry.executorId;
+    if (!actorId || actorId === client.user?.id) return;
+    const actionName = AuditLogEvent[entry.action] || `discord_audit_${entry.action}`;
+    const changes = (entry.changes || []).map(change => ({
+      key: change.key,
+      ...(Object.hasOwn(change, 'old') ? { old: change.old } : {}),
+      ...(Object.hasOwn(change, 'new') ? { new: change.new } : {})
+    }));
+    recordModerationActivity({
+      guildId: guild.id,
+      actorId,
+      targetId: entry.targetId || null,
+      action: actionName,
+      reason: entry.reason || null,
+      source: 'discord_audit',
+      auditLogId: entry.id,
+      metadata: {
+        actionType: entry.action,
+        channelId: entry.extra?.channel?.id || entry.extra?.channelId || null,
+        changes
+      }
+    });
+  } catch (error) {
+    console.error('Discord audit activity handler failed:', error);
+  }
+});
+
 
 async function handleRoleSelection(interaction) {
   const panelId = interaction.customId.split(':')[2];
