@@ -200,7 +200,7 @@ app.post('/api/guilds/:guildId/community/role-panels', requireLogin, requireMana
     const selected = roleIds.map(id => roles.get(id));
     if (selected.some(role => !role || role.id === guild.id || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) return res.status(400).json({ error: 'One or more selected roles cannot safely be assigned by the bot.' });
     const id = randomUUID();
-    const embed = new EmbedBuilder().setTitle(title.trim().slice(0, 256)).setDescription((description || 'Choose the roles you would like to receive. You can change your selection at any time.').slice(0, 4000));
+    const embed = new EmbedBuilder().setTitle(title.trim().slice(0, 256)).setDescription(((description || 'Choose the roles you would like to receive.') + '\\n\\nSelect all roles you want to keep each time you update your selection.').slice(0, 4000));
     const menu = new StringSelectMenuBuilder().setCustomId(`roles:select:${id}`).setPlaceholder('Choose your roles').setMinValues(0).setMaxValues(selected.length).addOptions(selected.map(role => ({ label: role.name.slice(0,100), value: role.id, description: `Select the ${role.name} role`.slice(0,100) })));
     const message = await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] });
     db.prepare('INSERT INTO role_panels(id,guild_id,channel_id,message_id,title,description,roles_json) VALUES(?,?,?,?,?,?,?)').run(id, guild.id, channel.id, message.id, title.trim().slice(0,256), String(description).slice(0,4000), JSON.stringify(roleIds));
@@ -252,7 +252,7 @@ app.patch('/api/guilds/:guildId/community/role-panels/:panelId', requireLogin, r
     const selected = roleIds.map(id => roles.get(id));
     if (selected.some(role => !role || role.id === guild.id || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) return res.status(400).json({ error: 'One or more selected roles cannot safely be assigned by the bot.' });
     const id = panel.id;
-    const embed = new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription((description || 'Choose the roles you would like to receive.').slice(0,4000));
+    const embed = new EmbedBuilder().setTitle(title.trim().slice(0,256)).setDescription(((description || 'Choose the roles you would like to receive.') + '\\n\\nSelect all roles you want to keep each time you update your selection.').slice(0,4000));
     const menu = new StringSelectMenuBuilder().setCustomId(`roles:select:${id}`).setPlaceholder('Choose your roles').setMinValues(0).setMaxValues(selected.length).addOptions(selected.map(role => ({ label: role.name.slice(0,100), value: role.id, description: `Select the ${role.name} role`.slice(0,100) })));
     const message = await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] });
     const oldRoles = new Set(JSON.parse(panel.roles_json));
