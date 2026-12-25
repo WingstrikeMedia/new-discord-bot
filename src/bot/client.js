@@ -11,7 +11,7 @@ import { recordModerationActivity } from '../services/moderation-activity.js';
 export const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration] });
 
 client.once(Events.ClientReady, c => {
-  console.log(`Discord bot ready: ${c.user.tag}`);
+  console.log(`OrbitBot ready: ${c.user.tag}`);
   for (const guild of c.guilds.cache.values()) ensureGuild(guild);
 });
 client.on(Events.GuildCreate, guild => ensureGuild(guild));

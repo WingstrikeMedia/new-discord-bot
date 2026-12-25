@@ -5,5 +5,5 @@ import { app } from './dashboard/app.js';
 validateConfig();
 await startBot();
 app.listen(config.port, config.host, () => {
-  console.log(`Public dashboard listening on ${config.publicBaseUrl}`);
+  console.log(`OrbitBot dashboard listening on ${config.publicBaseUrl}`);
 });
