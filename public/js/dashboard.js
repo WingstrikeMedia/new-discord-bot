@@ -323,3 +323,72 @@ load = async function () {
   await loadCommunity();
   await loadNews();
 };
+
+
+const designForm = document.querySelector('#design-form');
+const designKind = document.querySelector('#design-kind');
+const designPreview = document.querySelector('#design-preview');
+const designPreviewAuthor = document.querySelector('#design-preview-author');
+const designPreviewTitle = document.querySelector('#design-preview-title');
+const designPreviewBody = document.querySelector('#design-preview-body');
+const designPreviewFooter = document.querySelector('#design-preview-footer');
+let designCache = {};
+
+function updateDesignPreview() {
+  if (!designForm) return;
+  const values = Object.fromEntries(new FormData(designForm).entries());
+  designPreview.style.setProperty('--design-accent', values.color || '#5865F2');
+  designPreviewAuthor.textContent = values.author || ' ';
+  designPreviewTitle.textContent = designKind.value === 'news' ? 'Server announcement' : designKind.value === 'roles' ? 'Choose your roles' : 'Server rules';
+  designPreviewBody.textContent = designKind.value === 'news'
+    ? 'Your announcement content will appear here.'
+    : designKind.value === 'roles' ? 'Choose the roles you would like to receive.' : 'Your rules and verification instructions will appear here.';
+  designPreviewFooter.textContent = values.footer || ' ';
+  for (const group of designForm.querySelectorAll('[data-design-for]')) group.hidden = group.dataset.designFor !== designKind.value;
+}
+
+function applyDesignToForm(design = {}) {
+  for (const field of designForm.querySelectorAll('[data-design-field]')) {
+    field.value = design[field.dataset.designField] ?? (field.name === 'color' ? '#5865F2' : '');
+  }
+  updateDesignPreview();
+}
+
+async function loadDesign() {
+  if (!select.value || !designForm) return;
+  try {
+    const data = await api(`/api/guilds/${select.value}/design`);
+    designCache = data.designs || {};
+    applyDesignToForm(designCache[designKind.value] || {});
+  } catch (error) {
+    designForm.querySelector('.form-status').textContent = error.message;
+  }
+}
+
+designKind?.addEventListener('change', () => applyDesignToForm(designCache[designKind.value] || {}));
+designForm?.addEventListener('input', updateDesignPreview);
+designForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = designForm.querySelector('.form-status');
+  const button = designForm.querySelector('button[type="submit"]');
+  const values = Object.fromEntries(new FormData(designForm).entries());
+  delete values.kind;
+  button.disabled = true;
+  status.textContent = 'Saving design…';
+  try {
+    const result = await api(`/api/guilds/${select.value}/design/${designKind.value}`, {
+      method: 'PUT', body: JSON.stringify(values)
+    });
+    designCache[designKind.value] = result.design;
+    status.textContent = 'Design saved for this server.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+
+const loadWithDesign = load;
+load = async function () {
+  await loadWithDesign();
+  await loadDesign();
+};
+updateDesignPreview();
