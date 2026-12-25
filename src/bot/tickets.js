@@ -100,6 +100,8 @@ export async function handleTicketInteraction(interaction) {
   if (action === 'reopen') {
     if (!staff) { await interaction.reply({ content: 'Only the support team can reopen tickets.', ephemeral: true }); return true; }
     if (ticket.status !== 'closed') { await interaction.reply({ content: 'This ticket is not closed.', ephemeral: true }); return true; }
+    const anotherOpen = db.prepare("SELECT channel_id FROM tickets WHERE guild_id=? AND user_id=? AND status='open' AND id<>?").get(ticket.guild_id, ticket.user_id, ticket.id);
+    if (anotherOpen) { await interaction.reply({ content: `This member already has another open ticket: <#${anotherOpen.channel_id}>. Close it before reopening this one.`, ephemeral: true }); return true; }
     db.prepare("UPDATE tickets SET status='open',closed_by=NULL,closed_at=NULL WHERE id=?").run(ticket.id);
     await channel.permissionOverwrites.edit(ticket.user_id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }, 'Ticket reopened');
     await channel.setName(channel.name.replace(/^closed-/, '').slice(0,100)).catch(() => {});
