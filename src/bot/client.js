@@ -1,10 +1,105 @@
-import {Client,Events,GatewayIntentBits} from 'discord.js';import {config} from '../config.js';import {ensureGuild} from '../services/guild-settings.js';import {commandMap} from './commands/index.js';import {buildPollEmbed} from './commands/poll.js';import {openSurveyModal,submitSurveyModal} from './commands/survey.js';import {db} from '../database/index.js';
-export const client=new Client({intents:[GatewayIntentBits.Guilds]});
-client.once(Events.ClientReady,c=>{console.log(`Discord bot ready: ${c.user.tag}`);for(const guild of c.guilds.cache.values())ensureGuild(guild);});client.on(Events.GuildCreate,g=>ensureGuild(g));
-client.on(Events.InteractionCreate,async interaction=>{try{
- if(interaction.isChatInputCommand()){const command=commandMap.get(interaction.commandName);if(command)await command.execute(interaction);return;}
- if(interaction.isButton()&&interaction.customId.startsWith('poll:')){const [,id,indexText]=interaction.customId.split(':');const poll=db.prepare('SELECT * FROM polls WHERE id=? AND status=?').get(id,'open');if(!poll)return interaction.reply({content:'This poll is closed or unavailable.',ephemeral:true});const options=JSON.parse(poll.options_json);const index=Number(indexText);if(!Number.isInteger(index)||index<0||index>=options.length)return interaction.reply({content:'Invalid poll option.',ephemeral:true});db.prepare(`INSERT INTO poll_votes(poll_id,user_id,option_index) VALUES(?,?,?) ON CONFLICT(poll_id,user_id) DO UPDATE SET option_index=excluded.option_index,created_at=CURRENT_TIMESTAMP`).run(id,interaction.user.id,index);await interaction.update({embeds:[buildPollEmbed(id,poll.question,options)]});return;}
- if(interaction.isButton()&&interaction.customId.startsWith('survey:respond:')){await openSurveyModal(interaction,interaction.customId.split(':')[2]);return;}
- if(interaction.isModalSubmit()&&interaction.customId.startsWith('survey:submit:')){await submitSurveyModal(interaction,interaction.customId.split(':')[2]);}
- }catch(error){console.error('Interaction error:',error);const payload={content:'Something went wrong while processing that interaction.',ephemeral:true};if(interaction.replied||interaction.deferred)await interaction.followUp(payload).catch(()=>{});else await interaction.reply(payload).catch(()=>{});}});
-export async function startBot(){await client.login(config.token);}
+import { Client, Events, GatewayIntentBits, PermissionsBitField } from 'discord.js';
+import { config } from '../config.js';
+import { ensureGuild } from '../services/guild-settings.js';
+import { commandMap } from './commands/index.js';
+import { buildPollEmbed } from './commands/poll.js';
+import { openSurveyModal, submitSurveyModal } from './commands/survey.js';
+import { db } from '../database/index.js';
+
+export const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
+
+client.once(Events.ClientReady, c => {
+  console.log(`Discord bot ready: ${c.user.tag}`);
+  for (const guild of c.guilds.cache.values()) ensureGuild(guild);
+});
+client.on(Events.GuildCreate, guild => ensureGuild(guild));
+
+async function handleRoleSelection(interaction) {
+  const panelId = interaction.customId.split(':')[2];
+  const panel = db.prepare('SELECT * FROM role_panels WHERE id=? AND guild_id=?').get(panelId, interaction.guildId);
+  if (!panel) return interaction.reply({ content: 'This role selector is no longer available.', ephemeral: true });
+  const allowed = new Set(JSON.parse(panel.roles_json));
+  const selected = [...new Set(interaction.values)].filter(id => allowed.has(id));
+  const guild = interaction.guild;
+  const member = await guild.members.fetch(interaction.user.id);
+  const botMember = await guild.members.fetchMe();
+  const roles = await guild.roles.fetch();
+  const nextRoles = selected.map(id => roles.get(id));
+  if (nextRoles.some(role => !role || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) {
+    return interaction.reply({ content: 'A role in this selector can no longer be assigned. Contact a server administrator.', ephemeral: true });
+  }
+  const previous = db.prepare('SELECT role_id FROM role_panel_selections WHERE panel_id=? AND user_id=?').all(panelId, interaction.user.id).map(row => row.role_id);
+  const insert = db.prepare('INSERT OR IGNORE INTO role_panel_selections(panel_id,user_id,role_id) VALUES(?,?,?)');
+  const remove = db.prepare('DELETE FROM role_panel_selections WHERE panel_id=? AND user_id=?');
+  db.transaction(() => {
+    remove.run(panelId, interaction.user.id);
+    for (const roleId of selected) insert.run(panelId, interaction.user.id, roleId);
+  })();
+  const addIds = selected.filter(id => !member.roles.cache.has(id));
+  const removeIds = previous.filter(id => !selected.includes(id) && !db.prepare('SELECT 1 FROM role_panel_selections s JOIN role_panels p ON p.id=s.panel_id WHERE s.user_id=? AND s.role_id=? AND s.panel_id<>? LIMIT 1').get(interaction.user.id,id,panelId));
+  if (addIds.length) await member.roles.add(addIds, 'Member role selector choice');
+  if (removeIds.length) await member.roles.remove(removeIds, 'Member role selector choice removed');
+  await interaction.reply({ content: selected.length ? 'Your role selection has been updated.' : 'Your selected roles have been removed.', ephemeral: true });
+}
+
+async function handleVerification(interaction) {
+  const panelId = interaction.customId.split(':')[2];
+  const panel = db.prepare('SELECT * FROM verification_panels WHERE id=? AND guild_id=?').get(panelId, interaction.guildId);
+  if (!panel) return interaction.reply({ content: 'This verification panel is no longer available.', ephemeral: true });
+  const guild = interaction.guild;
+  const member = await guild.members.fetch(interaction.user.id);
+  const botMember = await guild.members.fetchMe();
+  const roles = await guild.roles.fetch();
+  const verified = roles.get(panel.verified_role_id);
+  const unverified = panel.unverified_role_id ? roles.get(panel.unverified_role_id) : null;
+  if (!verified || verified.managed || verified.permissions.has(PermissionsBitField.Flags.Administrator) || verified.position >= botMember.roles.highest.position || (unverified && (unverified.managed || unverified.position >= botMember.roles.highest.position))) {
+    return interaction.reply({ content: 'The verification roles are no longer assignable. Contact a server administrator.', ephemeral: true });
+  }
+  await member.roles.add(verified, 'Accepted server rules');
+  if (unverified && member.roles.cache.has(unverified.id)) await member.roles.remove(unverified, 'Rules accepted');
+  db.prepare('INSERT INTO verification_acceptances(panel_id,user_id,accepted_version) VALUES(?,?,?) ON CONFLICT(panel_id,user_id) DO UPDATE SET accepted_version=excluded.accepted_version,accepted_at=CURRENT_TIMESTAMP').run(panelId, interaction.user.id, panel.version);
+  await interaction.reply({ content: 'Thank you. You have accepted the server rules and are now verified.', ephemeral: true });
+}
+
+client.on(Events.InteractionCreate, async interaction => {
+  try {
+    if (interaction.isChatInputCommand()) {
+      const command = commandMap.get(interaction.commandName);
+      if (command) await command.execute(interaction);
+      return;
+    }
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('roles:select:')) {
+      await handleRoleSelection(interaction);
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('verify:accept:')) {
+      await handleVerification(interaction);
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('poll:')) {
+      const [, id, indexText] = interaction.customId.split(':');
+      const poll = db.prepare('SELECT * FROM polls WHERE id=? AND status=?').get(id, 'open');
+      if (!poll) return interaction.reply({ content: 'This poll is closed or unavailable.', ephemeral: true });
+      const options = JSON.parse(poll.options_json);
+      const index = Number(indexText);
+      if (!Number.isInteger(index) || index < 0 || index >= options.length) return interaction.reply({ content: 'Invalid poll option.', ephemeral: true });
+      db.prepare(`INSERT INTO poll_votes(poll_id,user_id,option_index) VALUES(?,?,?) ON CONFLICT(poll_id,user_id) DO UPDATE SET option_index=excluded.option_index,created_at=CURRENT_TIMESTAMP`).run(id, interaction.user.id, index);
+      await interaction.update({ embeds: [buildPollEmbed(id, poll.question, options)] });
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('survey:respond:')) {
+      await openSurveyModal(interaction, interaction.customId.split(':')[2]);
+      return;
+    }
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('survey:submit:')) {
+      await submitSurveyModal(interaction, interaction.customId.split(':')[2]);
+    }
+  } catch (error) {
+    console.error('Interaction error:', error);
+    const payload = { content: 'Something went wrong while processing that interaction.', ephemeral: true };
+    if (interaction.replied || interaction.deferred) await interaction.followUp(payload).catch(() => {});
+    else await interaction.reply(payload).catch(() => {});
+  }
+});
+
+export async function startBot() { await client.login(config.token); }
