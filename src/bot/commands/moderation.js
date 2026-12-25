@@ -93,7 +93,7 @@ export async function execute(interaction) {
   const botPermission = action === 'timeout' ? F.ModerateMembers : action === 'kick' ? F.KickMembers : action === 'ban' ? F.BanMembers : null;
   if (botPermission && !botMember.permissions.has(botPermission)) return interaction.reply({ content: 'The bot is missing the Discord permission required for this action.', ephemeral: true });
   if (member.roles.highest.position >= moderatorMember.roles.highest.position && interaction.guild.ownerId !== interaction.user.id) return interaction.reply({ content: 'Your highest role must be above the target member’s highest role.', ephemeral: true });
-  if (member.roles.highest.position >= botMember.roles.highest.position) return interaction.reply({ content: 'The bot’s highest role must be above the target member’s highest role.', ephemeral: true });
+  if (action !== 'warn' && member.roles.highest.position >= botMember.roles.highest.position) return interaction.reply({ content: 'The bot’s highest role must be above the target member’s highest role.', ephemeral: true });
   let duration = null;
   if (action === 'timeout') {
     duration = parseDuration(interaction.options.getString('duration', true));
