@@ -503,3 +503,8 @@ app.post('/api/guilds/:guildId/news/publish', requireLogin, requireManagedGuild,
 app.get('/dashboard', requireLogin, (_req, res) => {
   res.sendFile(path.resolve(dirname, '../../public/dashboard.html'));
 });
+app.get('/dashboard/:page', requireLogin, (req, res) => {
+  const pages = new Set(['modules', 'community', 'news', 'design', 'surveys']);
+  if (!pages.has(req.params.page)) return res.redirect('/dashboard');
+  res.sendFile(path.resolve(dirname, '../../public/dashboard.html'));
+});
