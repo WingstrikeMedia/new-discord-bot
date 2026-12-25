@@ -121,6 +121,24 @@ CREATE TABLE IF NOT EXISTS moderation_cases (
 CREATE INDEX IF NOT EXISTS idx_moderation_cases_guild_target ON moderation_cases(guild_id,target_id,action,id DESC);
 CREATE INDEX IF NOT EXISTS idx_moderation_cases_guild ON moderation_cases(guild_id,id DESC);
 
+CREATE TABLE IF NOT EXISTS moderation_activity (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id TEXT NOT NULL,
+  actor_id TEXT,
+  target_id TEXT,
+  action TEXT NOT NULL,
+  reason TEXT,
+  source TEXT NOT NULL DEFAULT 'platform',
+  audit_log_id TEXT,
+  metadata_json TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_moderation_activity_audit_id
+  ON moderation_activity(audit_log_id) WHERE audit_log_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_moderation_activity_guild
+  ON moderation_activity(guild_id,id DESC);
+
+
 CREATE TABLE IF NOT EXISTS ticket_settings (
   guild_id TEXT PRIMARY KEY, panel_channel_id TEXT NOT NULL, panel_message_id TEXT,
   category_id TEXT, support_roles_json TEXT NOT NULL DEFAULT '[]',
