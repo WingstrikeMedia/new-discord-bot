@@ -57,3 +57,8 @@
 .community-note{font-size:12px;margin-top:12px}
 @media(max-width:850px){.community-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.panel-row{align-items:flex-start;flex-direction:column;gap:3px}}
+
+#news-publish-form button:disabled{opacity:.5;cursor:not-allowed}
+#news-webhook-state{font-size:12px}
+#news-history .panel-row{align-items:flex-start}
+.news-post-body{max-width:760px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}

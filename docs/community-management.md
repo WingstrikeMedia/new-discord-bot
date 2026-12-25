@@ -27,3 +27,9 @@ To restrict channels until verification, configure Discord channel permissions y
 ## Server isolation
 
 Panel records and member selections are scoped to their Discord server and panel. Only users with Manage Server or Administrator permission for a server can manage that server's dashboard settings.
+
+## News Publisher
+
+The dashboard can create one platform-managed Discord webhook per server. Choose a regular text or announcement channel and create or replace the webhook. Webhook tokens are encrypted with AES-256-GCM using a key derived from the server's `SESSION_SECRET`; the raw token is never returned to the browser. The dashboard can then publish titled news embeds, optionally linking to an HTTPS page. Mentions are disabled on platform news posts.
+
+The bot needs **Manage Webhooks** in the selected channel to create or replace the webhook. The default invite permission integer includes Manage Webhooks as well as Manage Roles. Existing bot installations must be granted Manage Webhooks in the server's role/channel permissions; changing the invite default does not update permissions already granted. Keep `SESSION_SECRET` private and at least 32 characters long. If it is changed, previously stored webhook tokens can no longer be decrypted and the webhook must be reconnected.

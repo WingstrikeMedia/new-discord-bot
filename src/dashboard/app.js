@@ -5,12 +5,13 @@ import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { ActionRowBuilder, StringSelectMenuBuilder, EmbedBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } from 'discord.js';
+import { ActionRowBuilder, StringSelectMenuBuilder, EmbedBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField, ChannelType, WebhookClient } from 'discord.js';
 import { config } from '../config.js';
 import { db } from '../database/index.js';
 import { modules } from '../modules/registry.js';
 import { getGuildModules, setModuleEnabled, ensureGuild } from '../services/guild-settings.js';
 import { client } from '../bot/client.js';
+import { encryptWebhookToken, decryptWebhookToken } from '../services/webhook-secrets.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(dirname, '../../data');
@@ -170,10 +171,12 @@ app.get('/api/guilds/:guildId/community/resources', requireLogin, requireManaged
     const [roles, channels] = await Promise.all([guild.roles.fetch(), guild.channels.fetch()]);
     const botMember = await guild.members.fetchMe();
     const canManageRoles = botMember.permissions.has(PermissionsBitField.Flags.ManageRoles);
+    const canManageWebhooks = botMember.permissions.has(PermissionsBitField.Flags.ManageWebhooks);
     res.json({
       canManageRoles,
+      canManageWebhooks,
       roles: roles.filter(role => role.id !== guild.id && !role.managed && !role.permissions.has(PermissionsBitField.Flags.Administrator) && role.position < botMember.roles.highest.position).map(role => ({ id: role.id, name: role.name, color: role.hexColor })),
-      channels: channels.filter(channel => channel && channel.isTextBased() && channel.guildId === guild.id && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }))
+      channels: channels.filter(channel => channel && [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) && channel.guildId === guild.id && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }))
     });
   } catch (error) {
     console.error('Community resources error:', error);
@@ -360,6 +363,92 @@ app.delete('/api/guilds/:guildId/community/verification-panels/:panelId', requir
   } catch (error) {
     console.error('Verification panel delete error:',error);
     res.status(500).json({ error:'Could not delete the rules panel.' });
+  }
+});
+
+
+app.get('/api/guilds/:guildId/news', requireLogin, requireManagedGuild, (req, res) => {
+  const webhook = db.prepare('SELECT guild_id,channel_id,webhook_id,name,created_at FROM news_webhooks WHERE guild_id=?').get(req.params.guildId) || null;
+  const posts = db.prepare('SELECT id,channel_id,message_id,title,body,published_by,created_at FROM news_posts WHERE guild_id=? ORDER BY id DESC LIMIT 10').all(req.params.guildId);
+  res.json({ webhook, posts });
+});
+
+app.post('/api/guilds/:guildId/news/webhook', requireLogin, requireManagedGuild, async (req, res) => {
+  const { channelId, name = 'Platform News' } = req.body || {};
+  if (typeof channelId !== 'string' || typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Choose a channel and provide a webhook name.' });
+  try {
+    const guild = await client.guilds.fetch(req.params.guildId);
+    const channel = await guild.channels.fetch(channelId);
+    const botMember = await guild.members.fetchMe();
+    const permissions = channel?.permissionsFor(botMember);
+    if (!botMember.permissions.has(PermissionsBitField.Flags.ManageWebhooks) || !permissions?.has(PermissionsBitField.Flags.ManageWebhooks)) {
+      return res.status(403).json({ error: 'The bot needs Manage Webhooks permission in the selected channel.' });
+    }
+    if (![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) || typeof channel.createWebhook !== 'function') {
+      return res.status(400).json({ error: 'Choose a regular text or announcement channel, not a thread or forum.' });
+    }
+    const created = await channel.createWebhook({ name: name.trim().slice(0,80), reason: 'Configured through the Community Bot news publisher' });
+    const encrypted = encryptWebhookToken(created.token, config.sessionSecret);
+    const previous = db.prepare('SELECT * FROM news_webhooks WHERE guild_id=?').get(guild.id);
+    db.prepare(`INSERT INTO news_webhooks(guild_id,channel_id,webhook_id,token_ciphertext,token_iv,token_tag,name)
+      VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(guild_id) DO UPDATE SET channel_id=excluded.channel_id,webhook_id=excluded.webhook_id,
+      token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,token_tag=excluded.token_tag,
+      name=excluded.name,created_at=CURRENT_TIMESTAMP`)
+      .run(guild.id,channel.id,created.id,encrypted.ciphertext,encrypted.iv,encrypted.tag,created.name);
+    if (previous?.webhook_id && previous?.token_ciphertext) {
+      try {
+        const oldToken = decryptWebhookToken(previous, config.sessionSecret);
+        await new WebhookClient({ id: previous.webhook_id, token: oldToken }).delete('Replaced by a new platform news webhook');
+      } catch (error) { console.warn('Could not remove the previous news webhook:', error.message); }
+    }
+    res.json({ success:true, webhook:{ channel_id:channel.id, webhook_id:created.id, name:created.name } });
+  } catch (error) {
+    console.error('News webhook setup error:', error);
+    res.status(500).json({ error: 'Could not create the news webhook. Check Manage Webhooks permission and try again.' });
+  }
+});
+
+app.delete('/api/guilds/:guildId/news/webhook', requireLogin, requireManagedGuild, async (req, res) => {
+  const stored = db.prepare('SELECT * FROM news_webhooks WHERE guild_id=?').get(req.params.guildId);
+  if (!stored) return res.json({ success:true });
+  try {
+    const token = decryptWebhookToken(stored, config.sessionSecret);
+    await new WebhookClient({ id:stored.webhook_id, token }).delete('Disconnected from the platform news publisher').catch(error => {
+      if (error.code !== 10015 && error.status !== 404) throw error;
+    });
+  } catch (error) {
+    console.warn('News webhook deletion warning:', error.message);
+  }
+  db.prepare('DELETE FROM news_webhooks WHERE guild_id=?').run(req.params.guildId);
+  res.json({ success:true });
+});
+
+app.post('/api/guilds/:guildId/news/publish', requireLogin, requireManagedGuild, async (req, res) => {
+  const { title, body, link = '' } = req.body || {};
+  if (typeof title !== 'string' || !title.trim() || title.length > 256 || typeof body !== 'string' || !body.trim() || body.length > 4000) {
+    return res.status(400).json({ error:'Provide a title (up to 256 characters) and news text (up to 4000 characters).' });
+  }
+  if (typeof link !== 'string' || (link && (!/^https:\/\//i.test(link) || link.length > 500))) {
+    return res.status(400).json({ error:'The optional link must be a valid HTTPS URL.' });
+  }
+  const stored = db.prepare('SELECT * FROM news_webhooks WHERE guild_id=?').get(req.params.guildId);
+  if (!stored) return res.status(409).json({ error:'Create a news webhook for this server before publishing.' });
+  try {
+    const token = decryptWebhookToken(stored, config.sessionSecret);
+    const webhook = new WebhookClient({ id:stored.webhook_id, token });
+    const embed = new EmbedBuilder().setTitle(title.trim()).setDescription(body.trim()).setTimestamp(new Date());
+    if (link) embed.setURL(link);
+    const message = await webhook.send({
+      embeds:[embed],
+      allowedMentions:{ parse:[] }
+    });
+    db.prepare('INSERT INTO news_posts(guild_id,channel_id,webhook_id,message_id,title,body,published_by) VALUES(?,?,?,?,?,?,?)')
+      .run(req.params.guildId,stored.channel_id,stored.webhook_id,message.id || null,title.trim(),body.trim(),req.session.user.id);
+    res.json({ success:true, messageId:message.id || null });
+  } catch (error) {
+    console.error('News publish error:',error);
+    res.status(502).json({ error:'Discord could not publish this news post. The webhook may have been deleted; reconnect it in the dashboard.' });
   }
 });
 

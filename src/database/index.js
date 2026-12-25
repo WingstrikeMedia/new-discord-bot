@@ -93,4 +93,15 @@ CREATE TABLE IF NOT EXISTS verification_acceptances (
   accepted_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(panel_id,user_id),
   FOREIGN KEY(panel_id) REFERENCES verification_panels(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS news_webhooks (
+  guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, webhook_id TEXT NOT NULL,
+  token_ciphertext TEXT NOT NULL, token_iv TEXT NOT NULL, token_tag TEXT NOT NULL,
+  name TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS news_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+  webhook_id TEXT NOT NULL, message_id TEXT, title TEXT NOT NULL, body TEXT NOT NULL,
+  published_by TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_news_posts_guild ON news_posts(guild_id,created_at DESC);
 `);
