@@ -178,6 +178,19 @@
             <p class="muted" id="ticket-panel-state">No ticket panel configured.</p>
           </form>
           <div class="community-card">
+            <form class="community-card" id="ticket-category-form">
+              <h3>Custom ticket categories</h3>
+              <label>Category name<input name="name" maxlength="80" required placeholder="Technical support"></label>
+              <label>Emoji<input name="emoji" maxlength="16" value="🎫"></label>
+              <label>Description<textarea name="description" rows="3" maxlength="1000"></textarea></label>
+              <label>Embed color<input name="color" type="color" value="#3986E8"></label>
+              <label>Discord channel category<select name="channelCategoryId"><option value="">Use default</option></select></label>
+              <label>Support roles<select name="supportRoleIds" multiple size="5"></select></label>
+              <label>Transcript channel<select name="transcriptChannelId"><option value="">Use default</option></select></label>
+              <label>Default priority<select name="defaultPriority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+              <button class="button primary" type="submit">Create category</button><button class="button subtle" id="ticket-category-cancel" type="button" hidden>Cancel edit</button>
+              <p class="form-status" aria-live="polite"></p><div id="ticket-category-list"></div>
+            </form>
             <h3>How tickets work</h3>
             <ul class="command-list">
               <li>Members can have one open ticket at a time.</li>
