@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionsBitField } from 'discord.js';
 import { db } from '../database/index.js';
 import { isModuleEnabled } from '../services/guild-settings.js';
+import { recordModerationActivity } from '../services/moderation-activity.js';
 
 const F = PermissionsBitField.Flags;
 const ticketButtons = (id, closed = false) => new ActionRowBuilder().addComponents(
@@ -38,6 +39,7 @@ async function createTicket(interaction) {
     });
     const ticketId = randomUUID();
     db.prepare('INSERT INTO tickets(id,guild_id,channel_id,user_id,status) VALUES(?,?,?,?,?)').run(ticketId, guild.id, channel.id, interaction.user.id, 'open');
+    recordModerationActivity({ guildId: guild.id, actorId: interaction.user.id, targetId: interaction.user.id, action: 'ticket_opened', reason: 'Opened a support ticket', source: 'ticket', metadata: { ticketId, channelId: channel.id } });
     const embed = new EmbedBuilder().setColor(0x3986E8).setTitle(settings.title || 'Support ticket')
       .setDescription((settings.description || 'Please describe how our team can help. A support team member will be with you shortly.').slice(0,4000))
       .addFields({ name: 'Opened by', value: `<@${interaction.user.id}>`, inline: true }, { name: 'Ticket', value: ticketId.slice(0,8), inline: true }).setTimestamp();
@@ -89,6 +91,7 @@ export async function handleTicketInteraction(interaction) {
     if (!staff) { await interaction.reply({ content: 'Only the configured support team can claim tickets.', ephemeral: true }); return true; }
     if (ticket.status !== 'open') { await interaction.reply({ content: 'This ticket is not open.', ephemeral: true }); return true; }
     db.prepare('UPDATE tickets SET claimed_by=? WHERE id=?').run(interaction.user.id, ticket.id);
+    recordModerationActivity({ guildId: interaction.guildId, actorId: interaction.user.id, targetId: ticket.user_id, action: 'ticket_claimed', reason: 'Claimed support ticket', source: 'ticket', metadata: { ticketId: ticket.id, channelId: channel.id } });
     await interaction.reply({ content: `This ticket is now claimed by <@${interaction.user.id}>.` });
     return true;
   }
@@ -96,6 +99,7 @@ export async function handleTicketInteraction(interaction) {
     if (ticket.user_id !== interaction.user.id && !staff) { await interaction.reply({ content: 'Only the ticket owner or support team can close this ticket.', ephemeral: true }); return true; }
     if (ticket.status !== 'open') { await interaction.reply({ content: 'This ticket is already closed.', ephemeral: true }); return true; }
     db.prepare("UPDATE tickets SET status='closed',closed_by=?,closed_at=CURRENT_TIMESTAMP WHERE id=?").run(interaction.user.id, ticket.id);
+    recordModerationActivity({ guildId: interaction.guildId, actorId: interaction.user.id, targetId: ticket.user_id, action: 'ticket_closed', reason: 'Closed support ticket', source: 'ticket', metadata: { ticketId: ticket.id, channelId: channel.id, bySupport: staff } });
     await channel.permissionOverwrites.edit(ticket.user_id, { SendMessages: false }, 'Ticket closed');
     await channel.setName(`closed-${channel.name}`.slice(0,100)).catch(() => {});
     await interaction.message.edit({ components: [ticketButtons(ticket.id, true)] });
@@ -109,6 +113,7 @@ export async function handleTicketInteraction(interaction) {
     const anotherOpen = db.prepare("SELECT channel_id FROM tickets WHERE guild_id=? AND user_id=? AND status='open' AND id<>?").get(ticket.guild_id, ticket.user_id, ticket.id);
     if (anotherOpen) { await interaction.reply({ content: `This member already has another open ticket: <#${anotherOpen.channel_id}>. Close it before reopening this one.`, ephemeral: true }); return true; }
     db.prepare("UPDATE tickets SET status='open',closed_by=NULL,closed_at=NULL WHERE id=?").run(ticket.id);
+    recordModerationActivity({ guildId: interaction.guildId, actorId: interaction.user.id, targetId: ticket.user_id, action: 'ticket_reopened', reason: 'Reopened support ticket', source: 'ticket', metadata: { ticketId: ticket.id, channelId: channel.id } });
     await channel.permissionOverwrites.edit(ticket.user_id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }, 'Ticket reopened');
     await channel.setName(channel.name.replace(/^closed-/, '').slice(0,100)).catch(() => {});
     await interaction.message.edit({ components: [ticketButtons(ticket.id)] });
@@ -119,6 +124,7 @@ export async function handleTicketInteraction(interaction) {
     if (!staff) { await interaction.reply({ content: 'Only the support team can delete tickets.', ephemeral: true }); return true; }
     if (ticket.status !== 'closed') { await interaction.reply({ content: 'Close the ticket before deleting it.', ephemeral: true }); return true; }
     db.prepare("UPDATE tickets SET status='deleted' WHERE id=?").run(ticket.id);
+    recordModerationActivity({ guildId: interaction.guildId, actorId: interaction.user.id, targetId: ticket.user_id, action: 'ticket_deleted', reason: 'Deleted closed support ticket', source: 'ticket', metadata: { ticketId: ticket.id, channelId: channel.id } });
     await interaction.reply({ content: 'Ticket channel will be deleted in a moment.', ephemeral: true });
     await channel.delete(`Ticket deleted by ${interaction.user.tag}`).catch(() => {});
     return true;

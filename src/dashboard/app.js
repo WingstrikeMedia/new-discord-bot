@@ -12,6 +12,7 @@ import { modules } from '../modules/registry.js';
 import { getGuildModules, setModuleEnabled, ensureGuild } from '../services/guild-settings.js';
 import { client } from '../bot/client.js';
 import { encryptWebhookToken, decryptWebhookToken } from '../services/webhook-secrets.js';
+import { recordModerationActivity } from '../services/moderation-activity.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(dirname, '../../data');
@@ -509,7 +510,8 @@ app.get('/api/guilds/:guildId/moderation', requireLogin, requireManagedGuild, as
     const logChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)).map(channel => ({ id: channel.id, name: channel.name }));
     const settings = db.prepare('SELECT log_channel_id FROM moderation_settings WHERE guild_id=?').get(req.params.guildId) || { log_channel_id: '' };
     const cases = db.prepare('SELECT id,target_id,moderator_id,action,reason,duration_ms,created_at FROM moderation_cases WHERE guild_id=? ORDER BY id DESC LIMIT 30').all(req.params.guildId);
-    res.json({ logChannels, settings, cases });
+    const activity = db.prepare('SELECT id,actor_id,target_id,action,reason,source,metadata_json,created_at FROM moderation_activity WHERE guild_id=? ORDER BY id DESC LIMIT 100').all(req.params.guildId).map(row => ({ ...row, metadata: row.metadata_json ? JSON.parse(row.metadata_json) : null }));
+    res.json({ logChannels, settings, cases, activity, canViewAuditLog: botMember.permissions.has(PermissionsBitField.Flags.ViewAuditLog) });
   } catch (error) {
     console.error('Moderation dashboard load error:', error);
     res.status(500).json({ error: 'Could not load moderation settings. Check the bot channel permissions.' });
@@ -530,6 +532,7 @@ app.put('/api/guilds/:guildId/moderation/settings', requireLogin, requireManaged
     db.prepare(`INSERT INTO moderation_settings(guild_id,log_channel_id) VALUES(?,?)
       ON CONFLICT(guild_id) DO UPDATE SET log_channel_id=excluded.log_channel_id,updated_at=CURRENT_TIMESTAMP`)
       .run(req.params.guildId, logChannelId || null);
+    recordModerationActivity({ guildId: req.params.guildId, actorId: req.session.user.id, action: 'moderation_log_settings_updated', reason: logChannelId ? 'Updated moderation activity log channel' : 'Disabled moderation log channel', source: 'dashboard', metadata: { logChannelId: logChannelId || null } });
     res.json({ success: true, logChannelId });
   } catch (error) {
     console.error('Moderation settings save error:', error);
@@ -603,6 +606,7 @@ app.post('/api/guilds/:guildId/tickets/panel', requireLogin, requireManagedGuild
       category_id=excluded.category_id,support_roles_json=excluded.support_roles_json,transcript_channel_id=excluded.transcript_channel_id,
       title=excluded.title,description=excluded.description,updated_at=CURRENT_TIMESTAMP`)
       .run(guild.id, channel.id, message.id, categoryId || null, JSON.stringify(supportRoleIds), transcriptChannelId || null, title.trim(), description.trim());
+    recordModerationActivity({ guildId: guild.id, actorId: req.session.user.id, action: 'ticket_panel_updated', reason: 'Created or updated the support ticket panel', source: 'dashboard', metadata: { channelId: channel.id, categoryId: categoryId || null, supportRoleIds, transcriptChannelId: transcriptChannelId || null } });
     res.json({ success: true, panelMessageId: message.id });
   } catch (error) {
     console.error('Ticket panel publish error:', error);

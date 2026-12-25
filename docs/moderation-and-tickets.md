@@ -31,10 +31,22 @@ The bot requires **Manage Channels**, **View Channel**, **Send Messages**, **Emb
 ## Deployment
 
 After updating the VPS:
-1. Set `BOT_PERMISSIONS=1100317051926` in the production `.env`, or grant the bot role **Manage Channels**, **Attach Files**, **Moderate Members**, **Kick Members** and **Ban Members** directly in Discord.
+1. Set `BOT_PERMISSIONS=1100317052054` in the production `.env`, or grant the bot role **Manage Channels**, **View Audit Log**, **Attach Files**, **Moderate Members**, **Kick Members** and **Ban Members** directly in Discord.
 2. Reauthorize the bot if using the updated invite URL, so Discord grants the added permissions.
 3. Run `npm run commands:deploy` to register the new `/mod` command.
 4. Restart the `discord-platform` systemd service.
 5. Enable Moderation and Tickets under **Feature modules** for each server before using them.
 
 The bot's highest role must be above members it times out, kicks or bans. Moderators also need the relevant Discord permission for each action.
+
+## Complete moderator activity history
+
+The **Moderator activity** feed on the dashboard stores:
+- Every successful `/mod` action, including warnings, timeouts, kicks, bans, warning-history views and warning clears.
+- Discord audit-log actions performed directly by human moderators, including member moderation, message/channel/role changes and other actions Discord exposes in its guild audit log.
+- Ticket lifecycle and support-team actions, including claim, close, reopen and delete.
+- Moderation and ticket configuration changes made through the web dashboard.
+
+Activity records include the actor, target when available, action, reason, source and timestamp. Records are isolated by server and retained in the platform database. Discord audit-log records are deduplicated by Discord's audit-log entry ID.
+
+For Discord-side activity collection, the bot needs the **View Audit Log** permission and the `GuildModeration` gateway intent (enabled in the bot code; it is not a privileged Developer Portal toggle). Set `BOT_PERMISSIONS=1100317052054` in the production `.env`, or grant **View Audit Log** directly to the bot role. Restart the bot after updating permissions. Discord only exposes actions that appear in its guild audit log; actions Discord does not audit cannot be attributed reliably.

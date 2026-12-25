@@ -419,6 +419,7 @@ load = async function () {
 updateDesignPreview();
 const moderationSettingsForm = document.querySelector('#moderation-settings-form');
 const moderationCases = document.querySelector('#moderation-cases');
+const moderationActivity = document.querySelector('#moderation-activity');
 const ticketPanelForm = document.querySelector('#ticket-panel-form');
 const ticketPanelState = document.querySelector('#ticket-panel-state');
 const ticketList = document.querySelector('#ticket-list');
@@ -430,6 +431,54 @@ async function loadModeration() {
     const data = await api(`/api/guilds/${select.value}/moderation`);
     setOptions(moderationSettingsForm.elements.logChannelId, data.logChannels, 'Do not send logs');
     moderationSettingsForm.elements.logChannelId.value = data.settings.log_channel_id || '';
+    const auditPermission = document.querySelector('#moderation-audit-permission');
+    if (auditPermission) auditPermission.textContent = data.canViewAuditLog
+      ? 'Discord audit-log access is enabled. Discord-side moderator actions and platform actions are being recorded here.'
+      : 'The bot is missing View Audit Log. Platform actions are still recorded, but Discord-side moderator actions will not appear until this permission is granted.';
+    moderationActivity.replaceChildren();
+    if (!data.activity?.length) {
+      moderationActivity.textContent = 'No moderator activity has been recorded yet.';
+    } else {
+      const sourceLabels = {
+        discord_audit: 'Discord audit log',
+        slash_command: 'Bot command',
+        ticket: 'Ticket system',
+        dashboard: 'Dashboard'
+      };
+      for (const item of data.activity) {
+        const row = document.createElement('div');
+        row.className = 'panel-row';
+        const detail = document.createElement('div');
+        const heading = document.createElement('strong');
+        heading.textContent = item.action.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ').replace(/^./, char => char.toUpperCase());
+        const meta = document.createElement('small');
+        const actor = item.actor_id ? `Moderator / actor ${item.actor_id}` : 'Unknown actor';
+        const target = item.target_id ? ` · Target ${item.target_id}` : '';
+        const source = sourceLabels[item.source] || item.source;
+        meta.textContent = `${source} · ${actor}${target} · ${item.created_at}`;
+        detail.append(heading, meta);
+        if (item.reason) {
+          const reason = document.createElement('p');
+          reason.className = 'muted';
+          reason.textContent = item.reason;
+          detail.append(reason);
+        }
+        const extraDetails = [];
+        if (item.metadata?.channelId) extraDetails.push(`Channel ${item.metadata.channelId}`);
+        if (Number.isInteger(item.metadata?.count)) extraDetails.push(`${item.metadata.count} item(s)`);
+        if (item.metadata?.changes?.length) {
+          const changedFields = item.metadata.changes.slice(0, 6).map(change => change.key).filter(Boolean);
+          if (changedFields.length) extraDetails.push(`Changed: ${changedFields.join(', ')}`);
+        }
+        if (extraDetails.length) {
+          const extra = document.createElement('small');
+          extra.textContent = extraDetails.join(' · ');
+          detail.append(extra);
+        }
+        row.append(detail);
+        moderationActivity.append(row);
+      }
+    }
     moderationCases.replaceChildren();
     if (!data.cases.length) { moderationCases.textContent = 'No moderation cases have been recorded for this server.'; return; }
     for (const item of data.cases) {
