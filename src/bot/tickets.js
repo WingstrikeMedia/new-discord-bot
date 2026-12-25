@@ -24,7 +24,7 @@ async function createTicket(interaction) {
   const overwrites = [
     { id: guild.id, deny: [F.ViewChannel] },
     { id: interaction.user.id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory, F.AttachFiles] },
-    { id: interaction.client.user.id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory, F.ManageChannels] },
+    { id: interaction.client.user.id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory, F.AttachFiles, F.EmbedLinks, F.ManageChannels] },
     ...accessRoles.map(id => ({ id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory] }))
   ];
   let channel;
