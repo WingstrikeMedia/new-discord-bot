@@ -1,0 +1,1 @@
+import {validateConfig,config} from './config.js';import {startBot} from './bot/client.js';import {app} from './dashboard/app.js';validateConfig();app.listen(config.port,config.host,()=>console.log(`Dashboard listening on http://${config.host}:${config.port}`));await startBot();

@@ -1,0 +1,1 @@
+import * as poll from './poll.js';export const commands=[poll];export const commandMap=new Map(commands.map(c=>[c.data.name,c]));
