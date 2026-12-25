@@ -1,4 +1,4 @@
-# Community Bot Platform
+# OrbitBot Platform
 
 A centrally hosted Discord bot with a public website and per-server web dashboard. One bot service can serve many independent Discord communities. Server owners only invite the bot and configure it online; they do not install software or databases.
 
