@@ -1,3 +1,4 @@
+import '../services/ticket-schema.js';
 import express from 'express';
 import session from 'express-session';
 import { SQLiteSessionStore } from './sqlite-session-store.js';
@@ -546,14 +547,15 @@ app.get('/api/guilds/:guildId/tickets', requireLogin, requireManagedGuild, async
     const [channels, roles] = await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
     const botMember = await guild.members.fetchMe();
     const settings = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(req.params.guildId) || null;
-    const tickets = db.prepare('SELECT id,channel_id,user_id,status,claimed_by,closed_by,created_at,closed_at FROM tickets WHERE guild_id=? ORDER BY created_at DESC LIMIT 50').all(req.params.guildId);
+    const tickets = db.prepare('SELECT id,channel_id,user_id,status,claimed_by,closed_by,created_at,closed_at,category_id,priority FROM tickets WHERE guild_id=? ORDER BY created_at DESC LIMIT 100').all(req.params.guildId);
+    const ticketCategories = db.prepare('SELECT id,name,description,emoji,color,channel_category_id,support_roles_json,transcript_channel_id,default_priority FROM ticket_categories WHERE guild_id=? ORDER BY created_at').all(req.params.guildId).map(row => ({...row,support_roles:JSON.parse(row.support_roles_json)}));
     const sendable = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)).map(channel => ({ id: channel.id, name: channel.name }));
     const transcriptChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks | PermissionsBitField.Flags.AttachFiles)).map(channel => ({ id: channel.id, name: channel.name }));
     const categories = channels.filter(channel => channel && channel.type === ChannelType.GuildCategory).map(channel => ({ id: channel.id, name: channel.name }));
     const supportRoles = roles.filter(role => role.id !== guild.id && !role.managed).map(role => ({ id: role.id, name: role.name }));
     res.json({
       settings: settings ? { ...settings, support_roles: JSON.parse(settings.support_roles_json) } : null,
-      tickets, channels: sendable, transcriptChannels, categories, supportRoles,
+      tickets, ticketCategories, channels: sendable, transcriptChannels, categories, supportRoles,
       canManageChannels: botMember.permissions.has(PermissionsBitField.Flags.ManageChannels)
     });
   } catch (error) {
@@ -585,12 +587,15 @@ app.post('/api/guilds/:guildId/tickets/panel', requireLogin, requireManagedGuild
     if (supportRoleIds.some(id => !roles.has(id) || id === guild.id || roles.get(id).managed)) return res.status(400).json({ error: 'One or more support roles are invalid.' });
     const previous = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(guild.id);
     const embed = new EmbedBuilder().setColor(0x3986E8).setTitle(title.trim()).setDescription(description.trim()).setFooter({ text: 'Private support · One open ticket per member' });
-    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket:create').setLabel('Open a ticket').setStyle(ButtonStyle.Primary));
+    const categoryRows = [];
+    const ticketCategories = db.prepare('SELECT id,name,emoji FROM ticket_categories WHERE guild_id=? ORDER BY created_at LIMIT 25').all(guild.id);
+    if (ticketCategories.length) { for (let i=0;i<ticketCategories.length;i+=5) categoryRows.push(new ActionRowBuilder().addComponents(...ticketCategories.slice(i,i+5).map(c=>new ButtonBuilder().setCustomId(`ticket:create:${c.id}`).setLabel(c.name.slice(0,70)).setEmoji(c.emoji || '🎫').setStyle(ButtonStyle.Primary)))); }
+    else categoryRows.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket:create').setLabel('Open a ticket').setStyle(ButtonStyle.Primary)));
     let message = null;
     if (previous?.panel_channel_id === channel.id && previous.panel_message_id) {
       const oldChannel = await guild.channels.fetch(previous.panel_channel_id).catch(() => null);
       const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(previous.panel_message_id).catch(() => null) : null;
-      if (oldMessage) message = await oldMessage.edit({ embeds: [embed], components: [row] });
+      if (oldMessage) message = await oldMessage.edit({ embeds: [embed], components: categoryRows });
     }
     if (!message) {
       if (previous?.panel_channel_id && previous?.panel_message_id) {
@@ -613,6 +618,27 @@ app.post('/api/guilds/:guildId/tickets/panel', requireLogin, requireManagedGuild
     res.status(500).json({ error: 'Could not publish the ticket panel. Check Manage Channels and channel permissions.' });
   }
 });
+
+
+app.post('/api/guilds/:guildId/tickets/categories', requireLogin, requireManagedGuild, async (req,res) => {
+ const {name,description='',emoji='🎫',color='#3986E8',channelCategoryId='',supportRoleIds=[],transcriptChannelId='',defaultPriority='normal'}=req.body||{};
+ if(typeof name!=='string'||!name.trim()||name.length>80||typeof description!=='string'||description.length>1000||typeof emoji!=='string'||emoji.length>16||typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)||!Array.isArray(supportRoleIds)||supportRoleIds.length>20||supportRoleIds.some(x=>typeof x!=='string')||new Set(supportRoleIds).size!==supportRoleIds.length||!['low','normal','high','urgent'].includes(defaultPriority)) return res.status(400).json({error:'Invalid category settings.'});
+ try {
+  const guild=await client.guilds.fetch(req.params.guildId), roles=await guild.roles.fetch();
+  if(supportRoleIds.some(id=>!roles.has(id)||id===guild.id||roles.get(id).managed)) return res.status(400).json({error:'One or more support roles are invalid.'});
+  if(channelCategoryId&&(await guild.channels.fetch(channelCategoryId))?.type!==ChannelType.GuildCategory) return res.status(400).json({error:'Choose a valid Discord channel category.'});
+  if(transcriptChannelId){const ch=await guild.channels.fetch(transcriptChannelId),bot=await guild.members.fetchMe();if(ch?.type!==ChannelType.GuildText||!ch.permissionsFor(bot)?.has(PermissionsBitField.Flags.SendMessages|PermissionsBitField.Flags.AttachFiles))return res.status(400).json({error:'Invalid transcript channel or missing bot permissions.'});}
+  const id=randomUUID(); db.prepare('INSERT INTO ticket_categories(id,guild_id,name,description,emoji,color,channel_category_id,support_roles_json,transcript_channel_id,default_priority) VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,guild.id,name.trim(),description.trim(),emoji,color,channelCategoryId||null,JSON.stringify(supportRoleIds),transcriptChannelId||null,defaultPriority);
+  recordModerationActivity({guildId:guild.id,actorId:req.session.user.id,action:'ticket_category_created',reason:`Created ticket category: ${name.trim()}`,source:'dashboard',metadata:{categoryId:id}});
+  res.json({success:true,id});
+ }catch(error){console.error('Ticket category create error:',error);res.status(500).json({error:'Could not create ticket category.'});}
+});
+app.patch('/api/guilds/:guildId/tickets/categories/:categoryId', requireLogin, requireManagedGuild, async (req,res) => {
+ const {name,description='',emoji='🎫',color='#3986E8',channelCategoryId='',supportRoleIds=[],transcriptChannelId='',defaultPriority='normal'}=req.body||{};
+ if(typeof name!=='string'||!name.trim()||name.length>80||typeof description!=='string'||description.length>1000||typeof emoji!=='string'||emoji.length>16||typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)||!Array.isArray(supportRoleIds)||supportRoleIds.length>20||supportRoleIds.some(x=>typeof x!=='string')||new Set(supportRoleIds).size!==supportRoleIds.length||!['low','normal','high','urgent'].includes(defaultPriority))return res.status(400).json({error:'Invalid category settings.'});
+ try{const guild=await client.guilds.fetch(req.params.guildId),roles=await guild.roles.fetch();if(supportRoleIds.some(id=>!roles.has(id)||id===guild.id||roles.get(id).managed))return res.status(400).json({error:'One or more support roles are invalid.'});if(channelCategoryId&&(await guild.channels.fetch(channelCategoryId))?.type!==ChannelType.GuildCategory)return res.status(400).json({error:'Invalid Discord channel category.'});const r=db.prepare('UPDATE ticket_categories SET name=?,description=?,emoji=?,color=?,channel_category_id=?,support_roles_json=?,transcript_channel_id=?,default_priority=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND guild_id=?').run(name.trim(),description.trim(),emoji,color,channelCategoryId||null,JSON.stringify(supportRoleIds),transcriptChannelId||null,defaultPriority,req.params.categoryId,guild.id);if(!r.changes)return res.status(404).json({error:'Category not found.'});recordModerationActivity({guildId:guild.id,actorId:req.session.user.id,action:'ticket_category_updated',reason:`Updated ticket category: ${name.trim()}`,source:'dashboard',metadata:{categoryId:req.params.categoryId}});res.json({success:true});}catch(error){console.error(error);res.status(500).json({error:'Could not update category.'});}
+});
+app.delete('/api/guilds/:guildId/tickets/categories/:categoryId', requireLogin, requireManagedGuild, (req,res)=>{const row=db.prepare('SELECT name FROM ticket_categories WHERE id=? AND guild_id=?').get(req.params.categoryId,req.params.guildId);if(!row)return res.status(404).json({error:'Category not found.'});db.prepare('DELETE FROM ticket_categories WHERE id=? AND guild_id=?').run(req.params.categoryId,req.params.guildId);recordModerationActivity({guildId:req.params.guildId,actorId:req.session.user.id,action:'ticket_category_deleted',reason:`Deleted ticket category: ${row.name}`,source:'dashboard',metadata:{categoryId:req.params.categoryId}});res.json({success:true});});
 
 app.get('/dashboard', requireLogin, (_req, res) => {
   res.sendFile(path.resolve(dirname, '../../public/dashboard.html'));
