@@ -219,7 +219,7 @@ app.get('/api/guilds/:guildId/community/resources', requireLogin, requireManaged
       canManageRoles,
       canManageWebhooks,
       roles: roles.filter(role => role.id !== guild.id && !role.managed && !role.permissions.has(PermissionsBitField.Flags.Administrator) && role.position < botMember.roles.highest.position).map(role => ({ id: role.id, name: role.name, color: role.hexColor })),
-      channels: channels.filter(channel => channel && [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) && channel.guildId === guild.id && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }))
+      channels: channels.filter(channel => channel && [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) && channel.guildId === guild.id && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.ViewChannel)).map(channel => ({ id: channel.id, name: channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.ManageWebhooks) ? channel.name : `${channel.name} (grant bot Manage Webhooks)` }))
     });
   } catch (error) {
     console.error('Community resources error:', error);
@@ -549,7 +549,7 @@ app.get('/api/guilds/:guildId/tickets', requireLogin, requireManagedGuild, async
     const settings = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(req.params.guildId) || null;
     const tickets = db.prepare('SELECT id,channel_id,user_id,status,claimed_by,closed_by,created_at,closed_at,category_id,priority FROM tickets WHERE guild_id=? ORDER BY created_at DESC LIMIT 100').all(req.params.guildId);
     const ticketCategories = db.prepare('SELECT id,name,description,emoji,color,channel_category_id,support_roles_json,transcript_channel_id,default_priority FROM ticket_categories WHERE guild_id=? ORDER BY created_at').all(req.params.guildId).map(row => ({...row,support_roles:JSON.parse(row.support_roles_json)}));
-    const sendable = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)).map(channel => ({ id: channel.id, name: channel.name }));
+    const sendable = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.ViewChannel)).map(channel => ({ id: channel.id, name: channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks) ? channel.name : `${channel.name} (grant bot Send Messages + Embed Links)` }));
     const transcriptChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks | PermissionsBitField.Flags.AttachFiles)).map(channel => ({ id: channel.id, name: channel.name }));
     const categories = channels.filter(channel => channel && channel.type === ChannelType.GuildCategory).map(channel => ({ id: channel.id, name: channel.name }));
     const supportRoles = roles.filter(role => role.id !== guild.id && !role.managed).map(role => ({ id: role.id, name: role.name }));
