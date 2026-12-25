@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionsBitField } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionsBitField } from 'discord.js';
 import { db } from '../database/index.js';
 import { isModuleEnabled } from '../services/guild-settings.js';
 
@@ -19,11 +19,13 @@ async function createTicket(interaction) {
   const guild = interaction.guild;
   const roles = await guild.roles.fetch();
   const supportRoles = JSON.parse(settings.support_roles_json).filter(id => roles.has(id));
+  const staffRoles = roles.filter(role => role.permissions.has(F.ManageChannels) || role.permissions.has(F.ManageGuild)).map(role => role.id);
+  const accessRoles = [...new Set([...supportRoles, ...staffRoles])];
   const overwrites = [
     { id: guild.id, deny: [F.ViewChannel] },
     { id: interaction.user.id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory, F.AttachFiles] },
     { id: interaction.client.user.id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory, F.ManageChannels] },
-    ...supportRoles.map(id => ({ id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory] }))
+    ...accessRoles.map(id => ({ id, allow: [F.ViewChannel, F.SendMessages, F.ReadMessageHistory] }))
   ];
   let channel;
   try {
@@ -60,11 +62,15 @@ async function sendTranscript(guild, settings, ticket, channel) {
   if (!messages) return;
   const lines = [...messages.values()].reverse().map(message => {
     const stamp = message.createdAt.toISOString();
-    const content = (message.content || message.embeds.map(embed => embed.title || embed.description || '[embed]').join(' ') || '[attachment/interaction]').replace(/\s+/g, ' ').slice(0, 400);
-    return `[${stamp}] ${message.author?.tag || 'Unknown'}: ${content}`;
+    const content = (message.content || message.embeds.map(embed => embed.title || embed.description || '[embed]').join(' ') || '[attachment/interaction]').replace(/\s+/g, ' ');
+    const attachments = [...message.attachments.values()].map(item => item.url).join(' ');
+    return `[${stamp}] ${message.author?.tag || 'Unknown'}: ${content}${attachments ? ` | Attachments: ${attachments}` : ''}`;
   });
-  const transcript = lines.join('\n').slice(-3800) || 'No messages recorded.';
-  await destination.send({ embeds: [new EmbedBuilder().setColor(0x718096).setTitle(`Ticket transcript · ${channel.name}`).setDescription(`Ticket owner: <@${ticket.user_id}>\nClosed by: <@${ticket.closed_by || '0'}>\n\n\`\`\`text\n${transcript}\n\`\`\``.slice(0,4096)).setTimestamp()], allowedMentions: { parse: [] } }).catch(error => console.warn('Ticket transcript delivery failed:', error.message));
+  const transcript = lines.join('\n') || 'No messages recorded.';
+  const file = new AttachmentBuilder(Buffer.from(transcript, 'utf8'), { name: `ticket-${channel.id}-transcript.txt` });
+  const embed = new EmbedBuilder().setColor(0x718096).setTitle(`Ticket transcript · ${channel.name}`)
+    .addFields({ name: 'Ticket owner', value: `<@${ticket.user_id}>`, inline: true }, { name: 'Closed by', value: `<@${ticket.closed_by || '0'}>`, inline: true }, { name: 'Messages included', value: String(messages.size), inline: true }).setTimestamp();
+  await destination.send({ embeds: [embed], files: [file], allowedMentions: { parse: [] } }).catch(error => console.warn('Ticket transcript delivery failed:', error.message));
 }
 
 export async function handleTicketInteraction(interaction) {
