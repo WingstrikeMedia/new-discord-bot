@@ -50,3 +50,15 @@ The **Moderator activity** feed on the dashboard stores:
 Activity records include the actor, target when available, action, reason, source and timestamp. Records are isolated by server and retained in the platform database. Discord audit-log records are deduplicated by Discord's audit-log entry ID.
 
 For Discord-side activity collection, the bot needs the **View Audit Log** permission and the `GuildModeration` gateway intent (enabled in the bot code; it is not a privileged Developer Portal toggle). Set `BOT_PERMISSIONS=1100317052054` in the production `.env`, or grant **View Audit Log** directly to the bot role. Restart the bot after updating permissions. Discord only exposes actions that appear in its guild audit log; actions Discord does not audit cannot be attributed reliably.
+
+
+## Custom ticket categories
+
+The **Tickets** dashboard page supports multiple category buttons on the published ticket panel. Each category is configured independently per server with:
+- Name, emoji, description and embed accent color.
+- Discord channel category used for private ticket channels.
+- Category-specific support roles.
+- Optional category-specific transcript destination.
+- Default priority: Low, Normal, High or Urgent.
+
+Create or edit categories in the dashboard, then click **Publish / update ticket panel** to refresh the Discord panel. Members choose a category when opening a ticket. The category and priority are stored on the ticket, and category-specific routing, staff access and transcript destination are applied when available. Existing tickets and the previous single-button configuration remain supported.
