@@ -548,6 +548,15 @@ app.get('/api/guilds/:guildId/tickets', requireLogin, requireManagedGuild, async
     const botMember = await guild.members.fetchMe();
     const settings = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(req.params.guildId) || null;
     const tickets = db.prepare('SELECT id,channel_id,user_id,status,claimed_by,closed_by,created_at,closed_at,category_id,priority FROM tickets WHERE guild_id=? ORDER BY created_at DESC LIMIT 100').all(req.params.guildId);
+    const ticketUserIds = [...new Set(tickets.flatMap(ticket => [ticket.user_id, ticket.claimed_by].filter(Boolean)))];
+    const ticketUsers = new Map(await Promise.all(ticketUserIds.map(async userId => {
+      const member = await guild.members.fetch(userId).catch(() => null);
+      return [userId, member?.displayName || member?.user?.username || null];
+    })));
+    for (const ticket of tickets) {
+      ticket.owner_name = ticketUsers.get(ticket.user_id) || 'Unknown member';
+      ticket.claimed_by_name = ticket.claimed_by ? (ticketUsers.get(ticket.claimed_by) || 'Unknown member') : null;
+    }
     const ticketCategories = db.prepare('SELECT id,name,description,emoji,color,channel_category_id,support_roles_json,transcript_channel_id,default_priority FROM ticket_categories WHERE guild_id=? ORDER BY created_at').all(req.params.guildId).map(row => ({...row,support_roles:JSON.parse(row.support_roles_json)}));
     const sendable = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.ViewChannel)).map(channel => ({ id: channel.id, name: channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks) ? channel.name : `${channel.name} (grant bot Send Messages + Embed Links)` }));
     const transcriptChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks | PermissionsBitField.Flags.AttachFiles)).map(channel => ({ id: channel.id, name: channel.name }));
