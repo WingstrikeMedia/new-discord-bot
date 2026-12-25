@@ -55,3 +55,32 @@ test('moderation cases and ticket settings persist with one open ticket per memb
   assert.equal(db.prepare('SELECT COUNT(*) count FROM tickets').get().count, 2);
   db.close();
 });
+
+
+test('moderator activity is isolated per guild and deduplicates Discord audit log entries', () => {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE moderation_activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      actor_id TEXT,
+      target_id TEXT,
+      action TEXT NOT NULL,
+      reason TEXT,
+      source TEXT NOT NULL DEFAULT 'platform',
+      audit_log_id TEXT,
+      metadata_json TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE UNIQUE INDEX idx_activity_audit_id ON moderation_activity(audit_log_id) WHERE audit_log_id IS NOT NULL;
+    CREATE INDEX idx_activity_guild ON moderation_activity(guild_id,id DESC);
+  `);
+  const insert = db.prepare('INSERT OR IGNORE INTO moderation_activity(guild_id,actor_id,target_id,action,source,audit_log_id) VALUES(?,?,?,?,?,?)');
+  insert.run('guild-a', 'mod-a', 'member-a', 'MemberBanAdd', 'discord_audit', 'audit-1');
+  insert.run('guild-a', 'mod-a', 'member-a', 'MemberBanAdd', 'discord_audit', 'audit-1');
+  insert.run('guild-b', 'mod-b', 'member-b', 'warn', 'slash_command', null);
+  assert.equal(db.prepare('SELECT COUNT(*) count FROM moderation_activity WHERE guild_id=?').get('guild-a').count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) count FROM moderation_activity WHERE guild_id=?').get('guild-b').count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) count FROM moderation_activity').get().count, 2);
+  db.close();
+});
