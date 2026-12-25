@@ -554,7 +554,7 @@ async function loadTickets() {
       link.rel = 'noopener noreferrer';
       link.textContent = `#${ticket.channel_id}`;
       const meta = document.createElement('small');
-      meta.textContent = `${ticket.status.toUpperCase()} · Owner ${ticket.user_id} · Opened ${ticket.created_at}${ticket.claimed_by ? ` · Claimed by ${ticket.claimed_by}` : ''}`;
+      meta.textContent = `${ticket.status.toUpperCase()} · Owner ${ticket.owner_name || 'Unknown member'} · Opened ${ticket.created_at}${ticket.claimed_by ? ` · Claimed by ${ticket.claimed_by_name || 'Unknown member'}` : ''}`;
       detail.append(link, meta);
       row.append(detail);
       ticketList.append(row);
