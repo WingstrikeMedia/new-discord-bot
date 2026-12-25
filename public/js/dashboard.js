@@ -431,6 +431,10 @@ async function loadModeration() {
     const data = await api(`/api/guilds/${select.value}/moderation`);
     setOptions(moderationSettingsForm.elements.logChannelId, data.logChannels, 'Do not send logs');
     moderationSettingsForm.elements.logChannelId.value = data.settings.log_channel_id || '';
+    const auditPermission = document.querySelector('#moderation-audit-permission');
+    if (auditPermission) auditPermission.textContent = data.canViewAuditLog
+      ? 'Discord audit-log access is enabled. Discord-side moderator actions and platform actions are being recorded here.'
+      : 'The bot is missing View Audit Log. Platform actions are still recorded, but Discord-side moderator actions will not appear until this permission is granted.';
     moderationActivity.replaceChildren();
     if (!data.activity?.length) {
       moderationActivity.textContent = 'No moderator activity has been recorded yet.';
