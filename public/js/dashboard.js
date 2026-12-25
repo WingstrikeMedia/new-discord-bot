@@ -117,6 +117,9 @@ async function loadCommunity() {
   const guildId = select.value;
   try {
     const resources = await api(`/api/guilds/${guildId}/community/resources`);
+    const permissionMessage = resources.canManageRoles ? '' : 'The bot needs Manage Roles permission before these panels can assign roles.';
+    roleForm.querySelector('.form-status').textContent = permissionMessage;
+    verificationForm.querySelector('.form-status').textContent = permissionMessage;
     for (const form of [roleForm, verificationForm]) setOptions(form.elements.channelId, resources.channels, 'Choose a channel…');
     setOptions(roleForm.elements.roleIds, resources.roles, '', true);
     setOptions(verificationForm.elements.verifiedRoleId, resources.roles, 'Choose a role…');
