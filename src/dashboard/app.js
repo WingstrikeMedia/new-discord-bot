@@ -506,7 +506,7 @@ app.get('/api/guilds/:guildId/moderation', requireLogin, requireManagedGuild, as
     const guild = await client.guilds.fetch(req.params.guildId);
     const channels = await guild.channels.fetch();
     const botMember = await guild.members.fetchMe();
-    const logChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }));
+    const logChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)).map(channel => ({ id: channel.id, name: channel.name }));
     const settings = db.prepare('SELECT log_channel_id FROM moderation_settings WHERE guild_id=?').get(req.params.guildId) || { log_channel_id: '' };
     const cases = db.prepare('SELECT id,target_id,moderator_id,action,reason,duration_ms,created_at FROM moderation_cases WHERE guild_id=? ORDER BY id DESC LIMIT 30').all(req.params.guildId);
     res.json({ logChannels, settings, cases });
@@ -544,12 +544,13 @@ app.get('/api/guilds/:guildId/tickets', requireLogin, requireManagedGuild, async
     const botMember = await guild.members.fetchMe();
     const settings = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(req.params.guildId) || null;
     const tickets = db.prepare('SELECT id,channel_id,user_id,status,claimed_by,closed_by,created_at,closed_at FROM tickets WHERE guild_id=? ORDER BY created_at DESC LIMIT 50').all(req.params.guildId);
-    const sendable = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)).map(channel => ({ id: channel.id, name: channel.name }));
+    const sendable = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)).map(channel => ({ id: channel.id, name: channel.name }));
+    const transcriptChannels = channels.filter(channel => channel && channel.type === ChannelType.GuildText && channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks | PermissionsBitField.Flags.AttachFiles)).map(channel => ({ id: channel.id, name: channel.name }));
     const categories = channels.filter(channel => channel && channel.type === ChannelType.GuildCategory).map(channel => ({ id: channel.id, name: channel.name }));
     const supportRoles = roles.filter(role => role.id !== guild.id && !role.managed).map(role => ({ id: role.id, name: role.name }));
     res.json({
       settings: settings ? { ...settings, support_roles: JSON.parse(settings.support_roles_json) } : null,
-      tickets, channels: sendable, categories, supportRoles,
+      tickets, channels: sendable, transcriptChannels, categories, supportRoles,
       canManageChannels: botMember.permissions.has(PermissionsBitField.Flags.ManageChannels)
     });
   } catch (error) {
@@ -569,14 +570,14 @@ app.post('/api/guilds/:guildId/tickets/panel', requireLogin, requireManagedGuild
     const guild = await client.guilds.fetch(req.params.guildId);
     const [channel, botMember, roles] = await Promise.all([guild.channels.fetch(channelId), guild.members.fetchMe(), guild.roles.fetch()]);
     if (!botMember.permissions.has(PermissionsBitField.Flags.ManageChannels)) return res.status(403).json({ error: 'The bot needs Manage Channels permission to create private ticket channels.' });
-    if (channel?.type !== ChannelType.GuildText || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)) return res.status(400).json({ error: 'Choose a text channel where the bot can send the ticket panel.' });
+    if (channel?.type !== ChannelType.GuildText || !channel.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks)) return res.status(400).json({ error: 'Choose a text channel where the bot can send messages and embeds.' });
     if (categoryId) {
       const category = await guild.channels.fetch(categoryId);
       if (category?.type !== ChannelType.GuildCategory) return res.status(400).json({ error: 'Choose a valid category for ticket channels.' });
     }
     if (transcriptChannelId) {
       const transcript = await guild.channels.fetch(transcriptChannelId);
-      if (transcript?.type !== ChannelType.GuildText || !transcript.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages)) return res.status(400).json({ error: 'Choose a valid transcript text channel where the bot can send messages.' });
+      if (transcript?.type !== ChannelType.GuildText || !transcript.permissionsFor(botMember)?.has(PermissionsBitField.Flags.SendMessages | PermissionsBitField.Flags.EmbedLinks | PermissionsBitField.Flags.AttachFiles)) return res.status(400).json({ error: 'Choose a valid transcript text channel where the bot can send messages.' });
     }
     if (supportRoleIds.some(id => !roles.has(id) || id === guild.id || roles.get(id).managed)) return res.status(400).json({ error: 'One or more support roles are invalid.' });
     const previous = db.prepare('SELECT * FROM ticket_settings WHERE guild_id=?').get(guild.id);
