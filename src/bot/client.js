@@ -25,19 +25,33 @@ async function handleRoleSelection(interaction) {
   const botMember = await guild.members.fetchMe();
   const roles = await guild.roles.fetch();
   const nextRoles = selected.map(id => roles.get(id));
-  if (nextRoles.some(role => !role || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) {
+  if (!botMember.permissions.has(PermissionsBitField.Flags.ManageRoles) || nextRoles.some(role => !role || role.managed || role.permissions.has(PermissionsBitField.Flags.Administrator) || role.position >= botMember.roles.highest.position)) {
     return interaction.reply({ content: 'A role in this selector can no longer be assigned. Contact a server administrator.', ephemeral: true });
   }
+
   const previous = db.prepare('SELECT role_id FROM role_panel_selections WHERE panel_id=? AND user_id=?').all(panelId, interaction.user.id).map(row => row.role_id);
-  const insert = db.prepare('INSERT OR IGNORE INTO role_panel_selections(panel_id,user_id,role_id) VALUES(?,?,?)');
-  const remove = db.prepare('DELETE FROM role_panel_selections WHERE panel_id=? AND user_id=?');
+  const insertSelection = db.prepare('INSERT OR IGNORE INTO role_panel_selections(panel_id,user_id,role_id) VALUES(?,?,?)');
+  const deleteSelection = db.prepare('DELETE FROM role_panel_selections WHERE panel_id=? AND user_id=?');
+  const claimRole = db.prepare('INSERT OR IGNORE INTO role_panel_assignments(user_id,role_id,bot_added) VALUES(?,?,?)');
   db.transaction(() => {
-    remove.run(panelId, interaction.user.id);
-    for (const roleId of selected) insert.run(panelId, interaction.user.id, roleId);
+    deleteSelection.run(panelId, interaction.user.id);
+    for (const roleId of selected) {
+      claimRole.run(interaction.user.id, roleId, member.roles.cache.has(roleId) ? 0 : 1);
+      insertSelection.run(panelId, interaction.user.id, roleId);
+    }
   })();
+
   const addIds = selected.filter(id => !member.roles.cache.has(id));
-  const removeIds = previous.filter(id => !selected.includes(id) && !db.prepare('SELECT 1 FROM role_panel_selections s JOIN role_panels p ON p.id=s.panel_id WHERE s.user_id=? AND s.role_id=? AND s.panel_id<>? LIMIT 1').get(interaction.user.id,id,panelId));
   if (addIds.length) await member.roles.add(addIds, 'Member role selector choice');
+  const candidates = [...new Set(previous.filter(id => !selected.includes(id)))];
+  const removeIds = [];
+  for (const roleId of candidates) {
+    const stillSelected = db.prepare('SELECT 1 FROM role_panel_selections WHERE user_id=? AND role_id=? LIMIT 1').get(interaction.user.id, roleId);
+    if (stillSelected) continue;
+    const ownership = db.prepare('SELECT bot_added FROM role_panel_assignments WHERE user_id=? AND role_id=?').get(interaction.user.id, roleId);
+    if (ownership?.bot_added && member.roles.cache.has(roleId)) removeIds.push(roleId);
+    db.prepare('DELETE FROM role_panel_assignments WHERE user_id=? AND role_id=?').run(interaction.user.id, roleId);
+  }
   if (removeIds.length) await member.roles.remove(removeIds, 'Member role selector choice removed');
   await interaction.reply({ content: selected.length ? 'Your role selection has been updated.' : 'Your selected roles have been removed.', ephemeral: true });
 }
