@@ -37,6 +37,7 @@ client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
       metadata: {
         actionType: entry.action,
         channelId: entry.extra?.channel?.id || entry.extra?.channelId || null,
+        count: Number.isInteger(entry.extra?.count) ? entry.extra.count : null,
         changes
       }
     });
