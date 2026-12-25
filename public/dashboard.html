@@ -15,6 +15,7 @@
       <a class="nav-link active" href="/dashboard">Overview</a>
       <div class="side-label">MANAGEMENT</div>
       <a class="nav-link" href="#modules">Modules</a>
+      <a class="nav-link" href="#community">Community management</a>
       <a class="nav-link" href="#surveys">Polls & Surveys</a>
       <div class="sidebar-bottom"><span class="status-dot"></span> Hosted bot platform</div>
     </aside>
@@ -31,6 +32,33 @@
       <section class="section" id="modules">
         <div class="section-heading"><div><p class="eyebrow">CONFIGURATION</p><h2>Feature modules</h2></div><span class="muted" id="module-count">—</span></div>
         <div class="module-grid" id="module-grid"><div class="empty-state">Loading modules…</div></div>
+      </section>
+
+      <section class="section" id="community">
+        <div class="section-heading"><div><p class="eyebrow">MEMBERS & ACCESS</p><h2>Community management</h2></div><span class="tag">Portal managed</span></div>
+        <div class="community-grid">
+          <form class="community-card" id="role-panel-form">
+            <h3>Role selector</h3><p class="muted">Publish a multi-select dropdown so members can add or remove the roles you allow.</p>
+            <label>Panel title<input name="title" maxlength="256" required placeholder="Choose your roles"></label>
+            <label>Channel<select name="channelId" required><option value="">Loading channels…</option></select></label>
+            <label>Description<textarea name="description" rows="3" maxlength="4000" placeholder="Choose the roles you would like to receive."></textarea></label>
+            <label>Available roles<select name="roleIds" multiple size="7" required></select></label>
+            <button class="button primary" type="submit">Publish role selector</button>
+            <p class="form-status" aria-live="polite"></p>
+          </form>
+          <form class="community-card" id="verification-form">
+            <h3>Rules & verification</h3><p class="muted">Publish your rules with an acceptance button. Members receive the verified role when they agree.</p>
+            <label>Panel title<input name="title" maxlength="256" required placeholder="Server rules"></label>
+            <label>Channel<select name="channelId" required><option value="">Loading channels…</option></select></label>
+            <label>Rules<textarea name="rulesText" rows="7" maxlength="3900" required placeholder="Write your server rules here…"></textarea></label>
+            <label>Verified role<select name="verifiedRoleId" required><option value="">Choose a role…</option></select></label>
+            <label>Unverified role to remove (optional)<select name="unverifiedRoleId"><option value="">Do not remove a role</option></select></label>
+            <button class="button primary" type="submit">Publish rules panel</button>
+            <p class="form-status" aria-live="polite"></p>
+          </form>
+        </div>
+        <div class="community-card community-list"><h3>Published panels</h3><div id="community-panels" class="muted">Choose a server to load its panels.</div></div>
+        <p class="muted community-note">Channel visibility is controlled by Discord channel permissions. To gate channels, deny View Channel to @everyone and allow it for your verified role. The bot assigns roles but does not change channel permissions.</p>
       </section>
       <section class="section survey-highlight" id="surveys">
         <div><p class="eyebrow">COMMUNITY FEEDBACK</p><h2>Polls & Surveys</h2><p class="muted">Enable these modules here, then create and manage polls or surveys using the bot's Discord commands. More dashboard controls are planned.</p></div>
