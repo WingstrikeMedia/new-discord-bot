@@ -15,7 +15,7 @@ This is a hosted multi-server service. Server owners do not install or run the b
 Use a supported Node.js 22+ Linux installation. Clone the repository, then run:
 
 ```bash
-npm ci
+npm install
 cp .env.example .env
 ```
 

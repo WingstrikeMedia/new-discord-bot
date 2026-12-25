@@ -55,8 +55,7 @@ function inviteUrl(guildId) {
   const params = new URLSearchParams({
     client_id: config.clientId,
     permissions: config.botPermissions,
-    scope: 'bot applications.commands',
-    integration_type: '0'
+    scope: 'bot applications.commands'
   });
   if (guildId) {
     params.set('guild_id', guildId);
@@ -118,6 +117,11 @@ app.get('/auth/discord/callback', async (req, res) => {
       discordRequest('https://discord.com/api/v10/users/@me', { headers }),
       discordRequest('https://discord.com/api/v10/users/@me/guilds', { headers })
     ]);
+
+    // Rotate the session identifier after authentication to prevent session fixation.
+    await new Promise((resolve, reject) => {
+      req.session.regenerate((error) => error ? reject(error) : resolve());
+    });
     req.session.user = { id: user.id, username: user.username, avatar: user.avatar };
     req.session.guilds = guilds;
     res.redirect('/dashboard');
